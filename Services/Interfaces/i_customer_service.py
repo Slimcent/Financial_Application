@@ -1,8 +1,9 @@
-"""Contract of the customer service: customers (a user with the customer role, a customer record and accounts).
+"""Contract of the customer service: customers (a user of the customer user type with the customer role, a customer
+record and accounts).
 
 Every method is given the caller's unit of work, which must be active (``async with``). Methods that change data
-save their changes through it before they return: each is one transaction, so a customer, its user and its first
-account are always created together. Errors are raised as the domain errors in Services/Exceptions.
+save their changes through it before they return: each is one transaction, so a customer, its user, the user's role
+and its first account are always created together. Errors are raised as the domain errors in Services/Exceptions.
 """
 import uuid
 from abc import ABC, abstractmethod
@@ -18,10 +19,11 @@ class ICustomerService(ABC):
 
     @abstractmethod
     async def create_customer(self, unit_of_work: IUnitOfWork, request: CustomerRequest) -> UserResponse:
-        """Create the user, the customer record and the customer's first account; returns the new customer.
+        """Create the user (of the request's user type - the customer user type - with the customer role), the
+        customer record and the customer's first account; returns the new customer.
 
-        Raises NotFoundError if the account type (or the customer role) does not exist, ConflictError if the email
-        address is in use or no free account number was found.
+        Raises NotFoundError if the account type, the user type or the role does not exist, BusinessRuleError if the
+        user type is not active, ConflictError if the email address is in use or no free account number was found.
         """
 
     @abstractmethod
@@ -34,10 +36,9 @@ class ICustomerService(ABC):
 
     @abstractmethod
     async def delete_customer(self, unit_of_work: IUnitOfWork, user_id: uuid.UUID) -> None:
-        """Delete the customer record and its user together.
+        """Delete the customer record, its user and the user's role and claims together.
 
-        Raises NotFoundError, or DeleteRestrictedError if the customer has accounts or transactions or is also a
-        staff member.
+        Raises NotFoundError, or DeleteRestrictedError if the customer has accounts or transactions.
         """
 
     @abstractmethod

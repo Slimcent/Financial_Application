@@ -1,4 +1,5 @@
-"""Seed data for the lookup tables: Roles, AccountTypes, TransactionTypes, TransactionModes, TransactionStatuses.
+"""Seed data for the lookup tables: Roles, UserTypes, AccountTypes, TransactionTypes, TransactionModes,
+TransactionStatuses.
 
 The services refer to these rows by the identifiers in Models/Constants/AppConstants.py, so the rows are inserted
 with exactly those identifiers.
@@ -26,7 +27,7 @@ from sqlalchemy.exc import IntegrityError
 from Data.Interfaces.i_unit_of_work import IUnitOfWork
 from Infrastructure.Logging.logger import logger
 from Models.Constants.AppConstants import AppConstants
-from Models.Entities import AccountType, Role, TransactionMode, TransactionStatus, TransactionType
+from Models.Entities import AccountType, Role, TransactionMode, TransactionStatus, TransactionType, UserType
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,12 @@ LOOKUP_SEEDS: tuple[LookupSeed, ...] = (
     LookupSeed(Role, "Name", {
         AppConstants.CustomerRoleId: "Customer",
         AppConstants.StaffRoleId: "Staff",
+        AppConstants.AdminRoleId: "Admin",
+        AppConstants.SuperAdminRoleId: "SuperAdmin",
+    }),
+    LookupSeed(UserType, "Name", {
+        AppConstants.CustomerUserTypeId: "Customer",
+        AppConstants.StaffUserTypeId: "Staff",
     }),
     LookupSeed(AccountType, "Type", {
         AppConstants.SavingsAccountTypeId: "Savings",

@@ -7,10 +7,11 @@ from decimal import Decimal
 import pytest
 from sqlalchemy.exc import InvalidRequestError
 
-from Models.Entities import Account
-from Services.Extensions.response_mappers import (TRANSACTION_INCLUDES, TRANSACTIONS_INCLUDES, ZERO,
+from Models.Constants.AppConstants import AppConstants
+from Models.Entities import Account, User
+from Services.Extensions.response_mappers import (TRANSACTION_INCLUDES, TRANSACTIONS_INCLUDES, USER_INCLUDES, ZERO,
                                                   to_accounts_responses, to_transaction_response,
-                                                  to_transactions_response, total_balance)
+                                                  to_transactions_response, to_user_response, total_balance)
 from tests.unit.Services.conftest import SERVICE_TEST_MARKS
 
 pytestmark = SERVICE_TEST_MARKS
@@ -61,3 +62,26 @@ async def test_mapping_without_the_includes_fails_instead_of_loading_lazily(unit
 
     with pytest.raises(InvalidRequestError):
         to_transaction_response(transaction)
+
+
+@pytest.mark.asyncio
+async def test_user_includes_load_the_user_type_and_the_role_the_user_mapper_reads(unit_of_work):
+    users = await unit_of_work.users.get_range_async(includes=USER_INCLUDES, order_by=[User.FirstName])
+
+    responses = [to_user_response(user) for user in users]
+
+    assert [(response.first_name, response.user_type_id, response.user_type, response.role_id, response.role_name)
+            for response in responses] == [
+        ("Ada", AppConstants.CustomerUserTypeId, "Customer", AppConstants.CustomerRoleId, "Customer"),
+        ("Ben", AppConstants.CustomerUserTypeId, "Customer", AppConstants.CustomerRoleId, "Customer"),
+        ("Cy", AppConstants.CustomerUserTypeId, "Customer", AppConstants.CustomerRoleId, "Customer"),
+        ("Dee", AppConstants.StaffUserTypeId, "Staff", AppConstants.StaffRoleId, "Staff"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_user_mapping_without_the_includes_fails_instead_of_loading_lazily(unit_of_work, bank):
+    user = await unit_of_work.users.get_by_id_async(bank.user_ids["Ada"])
+
+    with pytest.raises(InvalidRequestError):
+        to_user_response(user)

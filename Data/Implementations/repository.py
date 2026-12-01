@@ -82,6 +82,11 @@ class RepositoryContext:
         self.pending_work.clear()
         return session
 
+    def inserted_by_async_operation(self, entity: Any) -> None:
+        """An _async operation inserted the row of this entity, which now represents that row (see _mark_saved).
+        Nothing to do here; a unit of work uses it to make the entity new again when its transaction is rolled back
+        and the row with it."""
+
 
 _ADD, _UPDATE, _DELETE, _OPERATION = "add", "update", "delete", "operation"
 
@@ -526,7 +531,7 @@ class Repository(IRepository[TEntity]):
                 for (entity, _), row in zip(chunk, rows):
                     snapshot = self._column_snapshot(row)
                     outcome.originals.add(id(entity))
-                    outcome.after.append(partial(self._mark_saved, entity, snapshot))
+                    outcome.after.append(partial(self._mark_saved, entity, snapshot, inserted=True))
                     session.expunge(row)  # the given entity, not this copy, represents the row from now on
             return outcome
 
@@ -779,7 +784,7 @@ class Repository(IRepository[TEntity]):
             if key not in tracked_before:
                 session.expunge(row)
             outcome.originals.add(id(entity))
-            outcome.after.append(partial(self._mark_saved, entity, snapshot))
+            outcome.after.append(partial(self._mark_saved, entity, snapshot, inserted=existing is None))
             return outcome
 
         return cast(TEntity, await self._run_isolated_async(write))
@@ -1020,9 +1025,10 @@ class Repository(IRepository[TEntity]):
         return _UpdatePlan(entity=entity, key=cast(IdentityKey, state.key), changes=columns,
                            many_to_one=many_to_one)
 
-    def _mark_saved(self, entity: TEntity, snapshot: dict[str, Any]) -> None:
+    def _mark_saved(self, entity: TEntity, snapshot: dict[str, Any], *, inserted: bool) -> None:
         """After an _async insert (or save): the entity gets the stored values and becomes an existing entity;
-        it is tracked by the unit of work if it was staged there (and the row is not tracked already)."""
+        it is tracked by the unit of work if it was staged there (and the row is not tracked already). ``inserted``:
+        the row was inserted (not updated, as a save of an existing row does)."""
         session = self._session
         sync = session.sync_session
         state = sa_inspect(entity)
@@ -1036,6 +1042,8 @@ class Repository(IRepository[TEntity]):
         if staged and sync.identity_map.get(_identity_key(entity)) is None:
             _reconcile_graph(session, entity)
             sync.add(entity)
+        if inserted:
+            self._context.inserted_by_async_operation(entity)
 
     def _mark_updated(self, plan: _UpdatePlan, snapshot: dict[str, Any]) -> None:
         """After an _async update: the entity gets the stored values; its written changes are no longer staged."""

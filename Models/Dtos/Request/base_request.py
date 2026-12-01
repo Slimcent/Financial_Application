@@ -6,12 +6,17 @@ from typing import Annotated, Any, Optional
 
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, Strict
 
+from Models.Constants.AppConstants import AppConstants
+
 # Database limits (see Models/Entities/ and Data/Migrations/versions/)
 MYSQL_INT_MAX = 2_147_483_647
 NAME_MAX_LENGTH = 100            # Users.LastName / Users.FirstName, Staff.Position, Roles.Name
 EMAIL_MAX_LENGTH = 254           # RFC 5321 limit (Users.Email column is 255)
 ADDRESS_MAX_LENGTH = 255         # Customers.Address
 ACCOUNT_TYPE_NAME_MAX_LENGTH = 50  # AccountTypes.Type
+USER_TYPE_NAME_MAX_LENGTH = 50   # UserTypes.Name
+CLAIM_TYPE_MAX_LENGTH = 100      # UserClaims.ClaimType / RoleClaims.ClaimType
+CLAIM_VALUE_MAX_LENGTH = 255     # UserClaims.ClaimValue / RoleClaims.ClaimValue (e.g. an endpoint)
 DESCRIPTION_MAX_LENGTH = 255     # Transactions.Description
 SEARCH_TERM_MAX_LENGTH = 255     # longest searchable column (Users.Email)
 ACCOUNT_NUMBER_LENGTH = 10       # Accounts.AccountNumber
@@ -141,10 +146,12 @@ def _quantize_amount(value: Decimal) -> Decimal:
 # constraints as a generic check after validation: string limits report "Value should have at most N items"
 # instead of "String should have at most N characters", and the Decimal whole-digit check is dropped.
 
-# Integer keys: lookup / selection entities (Roles, AccountTypes, TransactionTypes, TransactionModes, TransactionStatuses).
+# Integer keys: lookup / selection entities (Roles, UserTypes, AccountTypes, TransactionTypes, TransactionModes,
+# TransactionStatuses).
 PositiveId = Annotated[int, Strict(), Field(gt=0, le=MYSQL_INT_MAX)]
 
-# GUID keys: main entities (Users, Customers, Staff, Accounts, Transactions). Accepts a UUID or its string form.
+# GUID keys: main entities (Users, Customers, Staff, UserRoles, UserClaims, RoleClaims, Accounts, Transactions). Accepts
+# a UUID or its string form.
 GuidId = Annotated[uuid.UUID, BeforeValidator(_reject_non_text_guid)]
 
 PersonName = Annotated[
@@ -207,3 +214,29 @@ RoleName = Annotated[str, Strict(), Field(min_length=1, max_length=NAME_MAX_LENG
 AccountTypeName = Annotated[
     str, Strict(), Field(min_length=1, max_length=ACCOUNT_TYPE_NAME_MAX_LENGTH), BeforeValidator(_strip)
 ]
+
+UserTypeName = Annotated[
+    str, Strict(), Field(min_length=1, max_length=USER_TYPE_NAME_MAX_LENGTH), BeforeValidator(_strip)
+]
+
+# A claim: its type (e.g. "endpoint") and its value (e.g. the endpoint it gives access to).
+ClaimType = Annotated[str, Strict(), Field(min_length=1, max_length=CLAIM_TYPE_MAX_LENGTH), BeforeValidator(_strip)]
+ClaimValue = Annotated[str, Strict(), Field(min_length=1, max_length=CLAIM_VALUE_MAX_LENGTH), BeforeValidator(_strip)]
+
+
+# ---------------------------------------------------------------------------
+# Rules shared by the requests that create a user
+# ---------------------------------------------------------------------------
+
+def check_role_for_user_type(user_type_id: int, role_id: int, expected_user_type_id: Optional[int] = None) -> None:
+    """A user is created with a user type and a role (both selected from their lookups). The role must be one a user
+    of that user type can have (AppConstants.UserTypeRoleIds): a customer has the customer role, a staff member the
+    staff, admin or super admin role. ``expected_user_type_id``: the only user type the request can create.
+
+    Whether the user type and the role exist is checked by the service that creates the user.
+    """
+    if expected_user_type_id is not None and user_type_id != expected_user_type_id:
+        raise ValueError("user_type_id is not the user type this request creates")
+    allowed_role_ids = AppConstants.UserTypeRoleIds.get(user_type_id)
+    if allowed_role_ids is not None and role_id not in allowed_role_ids:
+        raise ValueError("role_id is not a role a user of this user type can have")

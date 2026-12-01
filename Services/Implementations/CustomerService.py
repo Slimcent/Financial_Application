@@ -7,7 +7,6 @@ from sqlalchemy.orm import joinedload, selectinload
 
 from Data.Interfaces.i_unit_of_work import IUnitOfWork
 from Infrastructure.Logging.logger import logger
-from Models.Constants.AppConstants import AppConstants
 from Models.Dtos.Request.CustomerRequest import CustomerRequest
 from Models.Dtos.Request.CustomerUpdateRequest import CustomerUpdateRequest
 from Models.Dtos.Request.UpdateUserRequest import UpdateUserRequest
@@ -15,23 +14,27 @@ from Models.Dtos.Request.UserRequest import UserRequest
 from Models.Dtos.Request.base_request import AccountNumber
 from Models.Dtos.Response.AccountsResponse import AccountsResponse
 from Models.Dtos.Response.UserResponse import UserResponse
-from Models.Entities import Account, AccountType, Customer, Transaction, User
+from Models.Entities import Account, AccountType, Customer, Transaction, User, UserRole
 from Services.Exceptions.domain_exceptions import (BusinessRuleError, ConflictError, DeleteRestrictedError,
                                                    NotFoundError)
 from Services.Extensions.exception_handler import (EMAIL_IN_USE_MESSAGE, integrity_constraint_name,
                                                    save_changes_async, validated)
-from Services.Extensions.response_mappers import to_accounts_response, to_customer_response, to_user_response
+from Services.Extensions.response_mappers import (USER_INCLUDES, to_accounts_response, to_customer_response,
+                                                  to_user_response)
 from Services.Handler.AccountNumber import generate_account_number
 from Services.Interfaces.i_customer_service import ICustomerService
 from Services.Interfaces.i_user_service import IUserService
 
-# What the customer responses read: the customer's user, its role, and its accounts with their account types.
-CUSTOMER_INCLUDES = ("user.Role", "user.accounts.account_type")
+# What the customer responses read: the customer's user, the user's user type and role, and its accounts with their
+# account types.
+CUSTOMER_INCLUDES = (*(f"user.{include}" for include in USER_INCLUDES), "user.accounts.account_type")
 
-# The same objects for a list of customers that is sorted through a join on Users: the users, roles and accounts are
-# loaded by separate queries (SELECT ... IN), so Users is not joined a second time for loading.
+# The same objects for a list of customers that is sorted through a join on Users: the users (with their user types
+# and roles) and the accounts are loaded by separate queries (SELECT ... IN), so Users is not joined a second time for
+# loading.
 CUSTOMER_LIST_INCLUDES = (
-    selectinload(Customer.user).options(joinedload(User.Role),
+    selectinload(Customer.user).options(joinedload(User.user_type),
+                                        joinedload(User.user_role).joinedload(UserRole.role),
                                         selectinload(User.accounts).joinedload(Account.account_type)),
 )
 
@@ -61,23 +64,24 @@ CUSTOMER_CONFLICT_MESSAGE = "The customer data conflicts with existing data."
 class CustomerService(ICustomerService):
     def __init__(self, user_service: IUserService):
         self.user_service = user_service
-        self.constants = AppConstants
 
     async def create_customer(self, unit_of_work: IUnitOfWork, request: CustomerRequest) -> UserResponse:
+        # The request carries the customer user type and the customer role.
         user_request = UserRequest(
             last_name=request.last_name,
             first_name=request.first_name,
             email=request.email,
             password=request.password,
-            role_id=self.constants.CustomerRoleId,
+            user_type_id=request.user_type_id,
+            role_id=request.role_id,
         )
 
         account_type = await self._get_account_type(unit_of_work, request.account_type_id)
 
-        # The user, the customer record and the first account are saved together: all of them or none. A failed
-        # save discards what was staged, so each attempt stages new objects.
+        # The user, its role, the customer record and the first account are saved together: all of them or none. A
+        # failed save discards what was staged, so each attempt stages new objects.
         for attempt in range(1, MAX_SAVE_ATTEMPTS + 1):
-            user, role = await self.user_service.stage_new_user(unit_of_work, user_request)
+            user = await self.user_service.stage_new_user(unit_of_work, user_request)
             customer = unit_of_work.customers.add_single(Customer(user=user, Address=request.address))
             account_number = await self._new_account_number_async(unit_of_work, account_type.Id)
             account = unit_of_work.accounts.add_single(Account(user=user, AccountTypeId=account_type.Id,
@@ -87,7 +91,7 @@ class CustomerService(ICustomerService):
                 break
 
         logger.info(f"Created customer {customer.Id} and account {account.Id} for user {user.Id}")
-        return to_user_response(user, role, customer=customer, accounts=[to_accounts_response(account, account_type)])
+        return to_user_response(user, customer=customer, accounts=[to_accounts_response(account, account_type)])
 
     async def update_customer(self, unit_of_work: IUnitOfWork, user_id: uuid.UUID,
                               request: CustomerUpdateRequest) -> UserResponse:
@@ -108,15 +112,12 @@ class CustomerService(ICustomerService):
         return to_customer_response(customer)
 
     async def delete_customer(self, unit_of_work: IUnitOfWork, user_id: uuid.UUID) -> None:
-        customer = await self._get_customer(unit_of_work, user_id, ("user.Staff",))
-
-        if customer.user.Staff is not None:
-            raise DeleteRestrictedError(f"User {user_id} is also a staff member and cannot be deleted as a customer.")
+        customer = await self._get_customer(unit_of_work, user_id, ("user",))
         await self.user_service.ensure_user_can_be_deleted(unit_of_work, user_id)
 
-        # The customer record and its user are deleted together (the customer row first).
+        # The customer record, the user's claims and role, and the user are deleted together (the customer row first).
         unit_of_work.customers.delete_single(customer)
-        unit_of_work.users.delete_single(customer.user)
+        await self.user_service.stage_user_deletion(unit_of_work, customer.user)
         await save_changes_async(unit_of_work,
                                  restricted=f"Customer with User Id {user_id} is still referenced by other records.")
 

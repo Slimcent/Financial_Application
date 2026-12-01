@@ -9,11 +9,15 @@ from pydantic import BaseModel, ValidationError
 from Models.Dtos.Request.AccountTypeRequest import AccountTypeRequest
 from Models.Dtos.Request.CustomerRequest import CustomerRequest
 from Models.Dtos.Request.CustomerUpdateRequest import CustomerUpdateRequest
+from Models.Dtos.Request.RoleClaimRequest import RoleClaimRequest
 from Models.Dtos.Request.RoleRequest import RoleRequest
 from Models.Dtos.Request.StaffCreateRequest import StaffCreateRequest
 from Models.Dtos.Request.StaffUpdateRequest import StaffUpdateRequest
 from Models.Dtos.Request.UpdateUserRequest import UpdateUserRequest
+from Models.Dtos.Request.UserClaimRequest import UserClaimRequest
 from Models.Dtos.Request.UserRequest import UserRequest
+from Models.Dtos.Request.UserRoleRequest import UserRoleRequest
+from Models.Dtos.Request.UserTypeRequest import UserTypeRequest
 from Models.Dtos.Request.base_request import BaseRequest
 from Models.Dtos.Request.fund_account_request import FundAccountRequest
 from Models.Dtos.Request.pagination_request import PaginationRequest
@@ -30,10 +34,14 @@ REQUEST_MODELS = [
     (CustomerRequest, "customer_payload"),
     (CustomerUpdateRequest, "customer_update_payload"),
     (RoleRequest, "role_payload"),
+    (RoleClaimRequest, "role_claim_payload"),
     (StaffCreateRequest, "staff_create_payload"),
     (StaffUpdateRequest, "staff_update_payload"),
     (UpdateUserRequest, "update_user_payload"),
+    (UserClaimRequest, "user_claim_payload"),
     (UserRequest, "user_payload"),
+    (UserRoleRequest, "user_role_payload"),
+    (UserTypeRequest, "user_type_payload"),
     (FundAccountRequest, "fund_account_payload"),
     (PaginationRequest, None),
     (TransactionRequest, "transaction_payload"),

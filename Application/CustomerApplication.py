@@ -82,6 +82,8 @@ class CustomerApplication:
                 "first_name": customer.first_name,
                 "email": customer.email,
                 "address": customer.address,
+                "user_type_id": customer.user_type_id,
+                "user_type": customer.user_type,
                 "role_id": customer.role_id,
                 "role_name": customer.role_name,
                 "accounts": [vars(account) for account in customer.accounts],
@@ -115,6 +117,7 @@ class CustomerApplication:
             f"Customer Id: {customer.customer_id}\n"
             f"Email: {customer.email}\n"
             f"Address: {customer.address}\n"
+            f"User Type: {customer.user_type} (User Type Id: {customer.user_type_id})\n"
             f"Role: {customer.role_name} (Role Id: {customer.role_id})\n"
             f"Active: {customer.active}\n"
             f"Created At: {customer.created_at}\n"

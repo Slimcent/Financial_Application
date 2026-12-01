@@ -146,6 +146,8 @@ UNIQUE = _integrity_error("UNIQUE constraint failed: Users.Email")
 FOREIGN_KEY = _integrity_error("FOREIGN KEY constraint failed")
 BALANCE_CHECK = _integrity_error("CHECK constraint failed: ck_Accounts_balance_non_negative")
 UNKNOWN_CHECK = _integrity_error("CHECK constraint failed: ck_Other_rule")
+STAFF_USER_TYPE_CHECK = _integrity_error("CHECK constraint failed: ck_Staff_user_type_staff")
+CUSTOMER_USER_TYPE_CHECK = _integrity_error(3819, "Check constraint 'ck_Customers_user_type_customer' is violated.")
 NOT_NULL = _integrity_error("NOT NULL constraint failed: Roles.Name")
 OTHER = _integrity_error("refused by a trigger")
 
@@ -163,6 +165,10 @@ OTHER = _integrity_error("refused by a trigger")
     pytest.param(BALANCE_CHECK, {}, BusinessRuleError, CHECK_MESSAGES["ck_Accounts_balance_non_negative"],
                  id="known-check"),
     pytest.param(UNKNOWN_CHECK, {}, BusinessRuleError, DEFAULT_RULE_MESSAGE, id="other-check"),
+    pytest.param(STAFF_USER_TYPE_CHECK, {}, BusinessRuleError, CHECK_MESSAGES["ck_Staff_user_type_staff"],
+                 id="staff-user-type-check"),
+    pytest.param(CUSTOMER_USER_TYPE_CHECK, {}, BusinessRuleError, CHECK_MESSAGES["ck_Customers_user_type_customer"],
+                 id="customer-user-type-check"),
     pytest.param(NOT_NULL, {}, PersistenceError, DEFAULT_FAILED_MESSAGE, id="not-null"),
     pytest.param(OTHER, {}, PersistenceError, DEFAULT_FAILED_MESSAGE, id="other"),
     pytest.param(OTHER, {"failed": "Not saved.", "conflict": "Taken."}, PersistenceError, "Not saved.",

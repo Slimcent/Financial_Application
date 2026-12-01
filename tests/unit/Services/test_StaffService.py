@@ -1,18 +1,20 @@
 """StaffService (Services/Implementations/StaffService.py), run through a unit of work on the SQLite test database.
 
-Dee is the only staff member of the `bank` rows (a teller who also owns account 2600000005).
+Dee is the only staff member of the `bank` rows (a teller of the staff user type with the staff role, who also owns
+account 2600000005).
 """
 import uuid
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from Models.Constants.AppConstants import AppConstants
 from Models.Dtos.Request.StaffCreateRequest import StaffCreateRequest
 from Models.Dtos.Request.StaffUpdateRequest import StaffUpdateRequest
 from Models.Dtos.Response.UserResponse import UserResponse
-from Models.Entities import Customer, Role, Staff, User
+from Models.Entities import Customer, Role, Staff, User, UserClaim, UserRole, UserType
 from Services.Exceptions.domain_exceptions import (ConflictError, DeleteRestrictedError, NotFoundError,
                                                    PersistenceError)
 from Services.Implementations.StaffService import StaffService
@@ -26,9 +28,9 @@ pytestmark = SERVICE_TEST_MARKS
 MISSING_USER_ID = uuid.UUID(int=404)
 
 
-def _create_request(email="example5@example.com", last_name="Hopper"):
+def _create_request(email="example5@example.com", last_name="Hopper", role_id=AppConstants.StaffRoleId):
     return StaffCreateRequest(last_name=last_name, first_name="Grace", email=email, position="Manager",
-                              password="Str0ng#Pass")
+                              user_type_id=AppConstants.StaffUserTypeId, role_id=role_id, password="Str0ng#Pass")
 
 
 def _update_request(email="example7@example.com"):
@@ -36,7 +38,11 @@ def _update_request(email="example7@example.com"):
 
 
 async def _staff_and_user_counts(persisted):
-    return await persisted.count(Staff), await persisted.count(User)
+    return await persisted.count(Staff), await persisted.count(User), await persisted.count(UserRole)
+
+
+async def _roles_of(persisted, user_id):
+    return [user_role.RoleId for user_role in await persisted.all(select(UserRole).where(UserRole.UserId == user_id))]
 
 
 # ---------------------------------------------------------------------------
@@ -63,19 +69,37 @@ class TestDependencies:
     """The staff service works through the injected user service and the caller's unit of work (mocks)."""
 
     async def test_create_staff_stages_the_user_through_the_user_service(self, mock_unit_of_work):
-        user, role = User(Id=uuid.UUID(int=1), RoleId=AppConstants.StaffRoleId), Role(Id=2, Name="Staff")
+        # What stage_new_user returns: the new user with its user type and its role.
+        user = User(Id=uuid.UUID(int=1), UserTypeId=AppConstants.StaffUserTypeId,
+                    user_type=UserType(Id=AppConstants.StaffUserTypeId, Name="Staff"))
+        UserRole(user=user, role=Role(Id=AppConstants.AdminRoleId, Name="Admin"))
         user_service = MagicMock(spec=IUserService)
-        user_service.stage_new_user = AsyncMock(return_value=(user, role))
+        user_service.stage_new_user = AsyncMock(return_value=user)
 
-        response = await StaffService(user_service).create_staff(mock_unit_of_work, _create_request())
+        response = await StaffService(user_service).create_staff(mock_unit_of_work,
+                                                                 _create_request(role_id=AppConstants.AdminRoleId))
 
         unit_of_work, user_request = user_service.stage_new_user.await_args.args
         assert unit_of_work is mock_unit_of_work
-        assert (user_request.email, user_request.role_id) == ("example5@example.com", AppConstants.StaffRoleId)
+        assert (user_request.email, user_request.user_type_id, user_request.role_id) == \
+            ("example5@example.com", AppConstants.StaffUserTypeId, AppConstants.AdminRoleId)
         staff = mock_unit_of_work.staff.add_single.call_args.args[0]
         assert (staff.User, staff.Position) == (user, "Manager")
         mock_unit_of_work.save_changes_async.assert_awaited_once()
-        assert (response.user_id, response.role_name, response.position) == (user.Id, "Staff", "Manager")
+        assert (response.user_id, response.user_type, response.role_name, response.position) == \
+            (user.Id, "Staff", "Admin", "Manager")
+
+    async def test_delete_staff_stages_the_user_deletion_through_the_user_service(self, mock_unit_of_work):
+        staff = Staff(Id=uuid.UUID(int=2), User=User(Id=uuid.UUID(int=1)))
+        user_service = MagicMock(spec=IUserService)
+        mock_unit_of_work.staff.get_single_async.return_value = staff
+
+        await StaffService(user_service).delete_staff(mock_unit_of_work, staff.User.Id)
+
+        user_service.ensure_user_can_be_deleted.assert_awaited_once_with(mock_unit_of_work, staff.User.Id)
+        mock_unit_of_work.staff.delete_single.assert_called_once_with(staff)
+        user_service.stage_user_deletion.assert_awaited_once_with(mock_unit_of_work, staff.User)
+        mock_unit_of_work.save_changes_async.assert_awaited_once()
 
     async def test_nothing_is_saved_when_the_user_service_refuses(self, mock_unit_of_work):
         user_service = MagicMock(spec=IUserService)
@@ -110,12 +134,35 @@ class TestCreateStaff:
         staff = await persisted.get(Staff, response.staff_id)
         user = await persisted.get(User, response.user_id)
         assert isinstance(response, UserResponse)
-        assert (staff.UserId, staff.Position) == (user.Id, "Manager")
-        assert (user.Email, user.RoleId, user.Active) == ("example5@example.com", AppConstants.StaffRoleId, True)
-        assert (response.role_id, response.role_name, response.position, response.active) == \
-            (AppConstants.StaffRoleId, "Staff", "Manager", True)
+        assert (staff.UserId, staff.Position, staff.UserTypeId) == (user.Id, "Manager", AppConstants.StaffUserTypeId)
+        assert (user.Email, user.UserTypeId, user.Active) == ("example5@example.com", AppConstants.StaffUserTypeId,
+                                                              True)
+        assert await _roles_of(persisted, user.Id) == [AppConstants.StaffRoleId]
+        assert (response.user_type_id, response.user_type, response.role_id, response.role_name, response.position,
+                response.active) == (AppConstants.StaffUserTypeId, "Staff", AppConstants.StaffRoleId, "Staff",
+                                     "Manager", True)
         assert response.customer_id is None and response.created_at is not None
-        save_spy.assert_awaited_once()  # one transaction for both rows
+        save_spy.assert_awaited_once()  # one transaction for the user, its role and the staff record
+
+    @pytest.mark.parametrize("role_id, role_name", [(AppConstants.StaffRoleId, "Staff"),
+                                                    (AppConstants.AdminRoleId, "Admin"),
+                                                    (AppConstants.SuperAdminRoleId, "SuperAdmin")])
+    async def test_staff_member_gets_the_selected_role(self, staff_service, unit_of_work, persisted, role_id,
+                                                       role_name):
+        response = await staff_service.create_staff(unit_of_work, _create_request(role_id=role_id))
+
+        assert (response.role_id, response.role_name, response.user_type) == (role_id, role_name, "Staff")
+        assert await _roles_of(persisted, response.user_id) == [role_id]
+
+    async def test_failed_role_insert_creates_neither_user_nor_staff_record(self, staff_service, unit_of_work,
+                                                                            persisted, failing_trigger):
+        await failing_trigger("BEFORE INSERT ON UserRoles")
+        before = await _staff_and_user_counts(persisted)
+
+        with pytest.raises(PersistenceError):
+            await staff_service.create_staff(unit_of_work, _create_request())
+
+        assert await _staff_and_user_counts(persisted) == before
 
     async def test_email_in_use_creates_nothing(self, staff_service, unit_of_work, persisted, save_spy):
         before = await _staff_and_user_counts(persisted)
@@ -164,6 +211,8 @@ class TestGetStaff:
         dee = staff[1]
         assert (dee.user_id, dee.position, dee.role_name, dee.email) == (bank.user_ids["Dee"], "Teller", "Staff",
                                                                           "example4@example.com")
+        assert (dee.user_type_id, dee.user_type, dee.role_id) == (AppConstants.StaffUserTypeId, "Staff",
+                                                                  AppConstants.StaffRoleId)
 
     async def test_get_all_staff_sorts_through_one_join_and_loads_users_separately(self, staff_service,
                                                                                     unit_of_work, sql_statements):
@@ -180,6 +229,7 @@ class TestGetStaff:
 
         assert (response.first_name, response.last_name, response.position, response.role_name) == \
             ("Dee", "Mensah", "Teller", "Staff")
+        assert (response.user_type_id, response.user_type) == (AppConstants.StaffUserTypeId, "Staff")
         assert response.staff_id is not None
 
     @pytest.mark.parametrize("user", ["customer", "missing"])
@@ -256,15 +306,31 @@ class TestUpdateStaff:
 
 @pytest.mark.asyncio
 class TestDeleteStaff:
-    async def test_deletes_the_staff_record_and_its_user(self, staff_service, unit_of_work, persisted, save_spy):
-        created = await staff_service.create_staff(unit_of_work, _create_request())
+    async def test_deletes_the_staff_record_its_user_and_the_users_role_and_claims(self, staff_service,
+                                                                                   unit_of_work, persisted, save_spy):
+        created = await staff_service.create_staff(unit_of_work, _create_request(role_id=AppConstants.AdminRoleId))
+        await unit_of_work.user_claims.add_single_async(UserClaim(UserId=created.user_id, ClaimType="endpoint",
+                                                                  ClaimValue="DELETE /api/staff"))
         save_spy.reset_mock()
 
         await staff_service.delete_staff(unit_of_work, created.user_id)
 
         assert await persisted.get(Staff, created.staff_id) is None
         assert await persisted.get(User, created.user_id) is None
+        assert await persisted.count(UserRole, UserRole.UserId == created.user_id) == 0
+        assert await persisted.count(UserClaim, UserClaim.UserId == created.user_id) == 0
         save_spy.assert_awaited_once()
+
+    async def test_failed_delete_keeps_every_row(self, staff_service, unit_of_work, persisted, failing_trigger):
+        created = await staff_service.create_staff(unit_of_work, _create_request())
+        await failing_trigger("BEFORE DELETE ON Users")
+        before = await _staff_and_user_counts(persisted)
+
+        with pytest.raises(PersistenceError):
+            await staff_service.delete_staff(unit_of_work, created.user_id)
+
+        assert await _staff_and_user_counts(persisted) == before
+        assert await _roles_of(persisted, created.user_id) == [AppConstants.StaffRoleId]
 
     async def test_staff_member_with_accounts_is_restricted(self, staff_service, unit_of_work, persisted, bank):
         before = await _staff_and_user_counts(persisted)
@@ -274,14 +340,17 @@ class TestDeleteStaff:
 
         assert await _staff_and_user_counts(persisted) == before
 
-    async def test_staff_member_who_is_also_a_customer_is_restricted(self, staff_service, unit_of_work, persisted):
+    async def test_staff_member_cannot_also_be_a_customer(self, staff_service, unit_of_work, persisted):
+        # A user belongs to one user type: the database refuses a customer record for a staff-type user, so a staff
+        # member is never also a customer.
         created = await staff_service.create_staff(unit_of_work, _create_request())
-        await unit_of_work.customers.add_single_async(Customer(UserId=created.user_id, Address="2 Side Street"))
 
-        with pytest.raises(DeleteRestrictedError, match="also a customer"):
-            await staff_service.delete_staff(unit_of_work, created.user_id)
+        with pytest.raises(IntegrityError):
+            await unit_of_work.customers.add_single_async(Customer(UserId=created.user_id, Address="2 Side Street"))
 
-        assert await persisted.get(Staff, created.staff_id) is not None
+        assert await persisted.count(Customer, Customer.UserId == created.user_id) == 0
+        await staff_service.delete_staff(unit_of_work, created.user_id)
+        assert await persisted.get(Staff, created.staff_id) is None
 
     @pytest.mark.parametrize("user", ["customer", "missing"])
     async def test_user_who_is_not_staff_is_not_found(self, staff_service, unit_of_work, bank, user):

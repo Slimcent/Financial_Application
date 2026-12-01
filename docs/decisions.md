@@ -32,6 +32,8 @@ Existing databases using older revisions require separate handling. The new base
 
 Schema changes after the baseline are new revisions on top of it, never edits of an applied revision. Revision `87878a138824` adds `Accounts.Active` (existing accounts stay active). The migration tests check that the schema after `alembic upgrade head` is exactly the schema of the entities.
 
+Revision `faf8d4a5ab24` adds the user types, user roles and claims. It moves existing data instead of dropping it: every user gets the user type of its staff or customer record (or of its role), every user's `RoleId` is copied to `UserRoles` before the column is dropped, and the downgrade copies the roles back. It inserts the two user types itself, because the existing users need them before the application's seeding runs, and it stops before changing anything if a user has both a staff and a customer record. Its data statements are tested by running them on SQLite.
+
 ## Interfaces
 
 `Data/Interfaces` holds the repository and unit of work contracts; `Data/Implementations` holds their SQLAlchemy implementations. `Services/Interfaces` holds the service contracts (`IUserService`, `IStaffService`, `ICustomerService`, `IAccountTypeService`, `IAccountService`, `ITransactionService`); `Services/Implementations` holds the services that implement them. Interfaces carry the `I` prefix, implementations the same name without it.
@@ -56,6 +58,15 @@ A single generic repository, `Repository[TEntity]`, is used for every entity ins
 - `_async` operations run on the unit of work's own session. Staged changes are set aside while they run, so only the operation's data is committed and it never waits on row locks held by the unit of work.
 - After a rollback or a failed save, entities keep the values they were loaded with and can still be read.
 - When the `async with` block ends, the session is closed (or invalidated if closing fails), and the repositories of that unit of work stop working.
+
+## Unit of Work Transactions
+
+Changes to two or more tables that must be persisted together can run in a transaction of the unit of work: `begin_transaction_async()`, `commit_transaction_async()`, `rollback_transaction_async()`.
+
+- **Inside the unit of work.** The transaction belongs to the unit of work, not to a separate transaction manager; it is scoped like the unit of work.
+- **One session.** While a transaction is open, the unit of work and its repositories work on the same session through a view of it whose `commit()` only writes (flushes) into the open database transaction. `save_changes_async()` and the repository's `_async` operations are unchanged: outside a transaction they commit at once as before, inside one their writes wait for `commit_transaction_async()`.
+- **All or nothing.** No savepoints and no nested transactions: a failure inside the transaction rolls all of it back, and the transaction can then only end without committing. A transaction that is not committed when the `async with` block ends is rolled back.
+- **Entities after a rollback.** Entities get the values they had before the transaction changed them; entities added in the transaction (also through `_async` operations) become new again; entities deleted in it are tracked again.
 
 ## Service Layer
 
@@ -91,9 +102,20 @@ Responses are pydantic models with a shared base (`BaseResponse`) that rejects u
 
 Customers with accounts or transactions cannot be deleted. Instead, deactivating a customer deactivates the customer's user and every account (in one transaction); balances and history are kept. Inactive accounts cannot be funded, send or receive transfers, and a deactivated customer cannot open accounts. An account with a zero balance and no transactions can be closed (deleted); a customer whose accounts are all closed can be deleted.
 
+## User Types, Roles and Claims
+
+The tables for authentication and authorisation follow the existing patterns: integer keys for the lookup table `UserTypes`, GUID keys for `UserRoles`, `UserClaims` and `RoleClaims`, an `Active` flag, and foreign keys that restrict deletes.
+
+- **One user type, one role.** `Users.UserTypeId` is required. The role of a user moved from `Users.RoleId` to `UserRoles`, where `UserId` is unique. The database allows at most one role per user; the user service creates the user and its role in the same save, so every user it creates has exactly one.
+- **User types and roles are different.** A user type is the kind of user (customer or staff); a role is what the user may do (customer, staff, admin, super admin). The roles a user type allows are in `AppConstants.UserTypeRoleIds` and are checked by the requests that create users (pydantic) and again by the user service (e.g. when a role is changed).
+- **Staff and customer records match the user type.** `Staff.UserTypeId` and `Customers.UserTypeId` are fixed by check constraints and, with `UserId`, reference `Users (Id, UserTypeId)` — the same technique as `Transactions (AccountId, UserId)`. The database therefore refuses a staff record for a customer-type user and the reverse, and a user is never both.
+- **Claims.** A claim has a type and a value (an endpoint). A user has the claims of its role (`RoleClaims`) and the claims given to it (`UserClaims`). Deleting a user deletes its claims and its role first, since the foreign keys restrict deletes.
+
 ## Lookup Seeding
 
 The services refer to lookup rows by the identifiers in `AppConstants`, so the seed inserts exactly those identifiers. At start-up the application checks that every required lookup row exists (one count per table) and adds only the missing ones — all of them on the first run, none on later runs. Existing rows are never changed. Lookup data that contradicts the constants (a required name held by another identifier) stops the start-up with a `LookupSeedError` that lists the rows to correct, instead of being ignored.
+
+The user types (Customer, Staff) are seeded like the other lookups, and the roles include Admin and SuperAdmin, so that staff members can be created with them.
 
 ## Password Hashing
 

@@ -6,14 +6,16 @@ from tests.unit.Data.Migrations.migration_sql import apply_to_schema, column_cla
 
 REVISION = "87878a138824"
 INITIAL_REVISION = "79366144bc84"
+NEXT_REVISION = "faf8d4a5ab24"
 
 
 def test_revision_follows_the_initial_migration(script):
     assert script.get_revision(REVISION).down_revision == INITIAL_REVISION
 
 
-def test_revision_is_the_head(script):
-    assert script.get_heads() == [REVISION]
+def test_revision_is_followed_by_one_revision(script):
+    assert [revision.revision for revision in script.walk_revisions() if revision.down_revision == REVISION] == \
+           [NEXT_REVISION]
 
 
 def test_upgrade_adds_the_active_column_as_the_entity_defines_it(revision_sql, entity_schema):

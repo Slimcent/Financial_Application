@@ -17,9 +17,9 @@ class BaseResponse(BaseModel):
 # Reusable field types
 # ---------------------------------------------------------------------------
 
-# Identifiers have exactly the type of their key column. GUID keys (Users, Customers, Staff, Accounts, Transactions):
-# a UUID (from JSON, its text form). Integer keys (Roles, AccountTypes, TransactionTypes / Modes / Statuses): an int,
-# not a bool, a float or text.
+# Identifiers have exactly the type of their key column. GUID keys (Users, Customers, Staff, UserRoles, UserClaims,
+# RoleClaims, Accounts, Transactions): a UUID (from JSON, its text form). Integer keys (Roles, UserTypes, AccountTypes,
+# TransactionTypes / Modes / Statuses): an int, not a bool, a float or text.
 GuidId = Annotated[uuid.UUID, Strict()]
 IntegerId = Annotated[int, Strict()]
 

@@ -1,8 +1,11 @@
 import pytest
 
 from Models.Dtos.Request.CustomerRequest import CustomerRequest
+from tests.unit.Models.Dtos.Request.conftest import (CUSTOMER_ROLE_ID, CUSTOMER_USER_TYPE_ID, STAFF_ROLE_IDS,
+                                                     STAFF_USER_TYPE_ID, USER_TYPE_WITHOUT_RULE)
 
-REQUIRED_FIELDS = ["last_name", "first_name", "email", "address", "account_type_id", "password"]
+REQUIRED_FIELDS = ["last_name", "first_name", "email", "address", "account_type_id", "user_type_id", "role_id",
+                   "password"]
 NAME_FIELDS = ["last_name", "first_name"]
 
 
@@ -22,7 +25,7 @@ def test_missing_required_field_is_rejected(customer_payload, field, omit, asser
     assert_rejected(CustomerRequest, omit(customer_payload, field), field, "missing")
 
 
-@pytest.mark.parametrize("field", ["account_type_id", "password"])
+@pytest.mark.parametrize("field", ["account_type_id", "user_type_id", "role_id", "password"])
 def test_creation_fields_cannot_be_null(customer_payload, field, assert_rejected):
     assert_rejected(CustomerRequest, {**customer_payload, field: None}, field)
 
@@ -60,3 +63,30 @@ def test_invalid_password_is_rejected(customer_payload, invalid_password, assert
 
 def test_password_is_hidden_from_repr(customer_payload):
     assert customer_payload["password"] not in repr(CustomerRequest(**customer_payload))
+
+
+def test_customer_user_type_and_customer_role_are_accepted(customer_payload):
+    request = CustomerRequest(**customer_payload)
+
+    assert (request.user_type_id, request.role_id) == (CUSTOMER_USER_TYPE_ID, CUSTOMER_ROLE_ID)
+
+
+@pytest.mark.parametrize("role_id", STAFF_ROLE_IDS, ids=["staff", "admin", "super-admin"])
+def test_staff_role_is_rejected(customer_payload, role_id, assert_rejected):
+    error = assert_rejected(CustomerRequest, {**customer_payload, "role_id": role_id})
+
+    assert "role_id is not a role a user of this user type can have" in str(error)
+
+
+@pytest.mark.parametrize("user_type_id, role_id", [(STAFF_USER_TYPE_ID, STAFF_ROLE_IDS[0]),
+                                                   (USER_TYPE_WITHOUT_RULE, CUSTOMER_ROLE_ID)],
+                         ids=["staff-user-type", "other-user-type"])
+def test_user_type_other_than_customer_is_rejected(customer_payload, user_type_id, role_id, assert_rejected):
+    error = assert_rejected(CustomerRequest, {**customer_payload, "user_type_id": user_type_id, "role_id": role_id})
+
+    assert "user_type_id is not the user type this request creates" in str(error)
+
+
+@pytest.mark.parametrize("field", ["user_type_id", "role_id"])
+def test_invalid_user_type_and_role_ids_are_rejected(customer_payload, field, invalid_identifier, assert_rejected):
+    assert_rejected(CustomerRequest, {**customer_payload, field: invalid_identifier}, field)

@@ -5,7 +5,11 @@ can always be resolved and Alembic sees every table.
 """
 from Models.Entities.base_entity import Base, BaseEntity
 from Models.Entities.Roles import Role
+from Models.Entities.user_type import UserType
 from Models.Entities.user import User
+from Models.Entities.user_role import UserRole
+from Models.Entities.user_claim import UserClaim
+from Models.Entities.role_claim import RoleClaim
 from Models.Entities.Staff import Staff
 from Models.Entities.customer import Customer
 from Models.Entities.account_type import AccountType
@@ -19,7 +23,11 @@ __all__ = [
     "Base",
     "BaseEntity",
     "Role",
+    "UserType",
     "User",
+    "UserRole",
+    "UserClaim",
+    "RoleClaim",
     "Staff",
     "Customer",
     "AccountType",
