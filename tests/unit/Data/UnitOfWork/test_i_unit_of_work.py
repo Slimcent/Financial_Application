@@ -23,8 +23,9 @@ def test_unit_of_work_implements_the_whole_contract():
     assert not UnitOfWork.__abstractmethods__
 
 
-def test_contract_declares_repository_access_saving_and_rolling_back():
-    assert PUBLIC_METHODS == ["get_repository", "rollback_async", "save_changes_async"]
+def test_contract_declares_repository_access_saving_rolling_back_and_transactions():
+    assert PUBLIC_METHODS == ["begin_transaction_async", "commit_transaction_async", "get_repository",
+                              "rollback_async", "rollback_transaction_async", "save_changes_async"]
 
 
 @pytest.mark.parametrize("name", PUBLIC_METHODS)

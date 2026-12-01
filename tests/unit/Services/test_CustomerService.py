@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from Data.Implementations.unit_of_work import UnitOfWork
 from Models.Constants.AppConstants import AppConstants
@@ -23,7 +24,7 @@ from Models.Dtos.Request.CustomerRequest import CustomerRequest
 from Models.Dtos.Request.CustomerUpdateRequest import CustomerUpdateRequest
 from Models.Dtos.Response.AccountsResponse import AccountsResponse
 from Models.Dtos.Response.UserResponse import UserResponse
-from Models.Entities import Account, Customer, Role, Staff, User
+from Models.Entities import Account, Customer, Role, Staff, User, UserClaim, UserRole, UserType
 from Services.Exceptions.domain_exceptions import (BusinessRuleError, ConflictError, DeleteRestrictedError,
                                                    InvalidInputError, NotFoundError, PersistenceError, ServiceError)
 from Services.Implementations import CustomerService as customer_service_module
@@ -44,7 +45,8 @@ FREE_ACCOUNT_NUMBERS = ["2690000001", "2690000002"]
 
 def _create_request(email="example5@example.com", account_type_id=AppConstants.SavingsAccountTypeId):
     return CustomerRequest(last_name="Hopper", first_name="Grace", email=email, address="3 Navy Road",
-                           account_type_id=account_type_id, password="Str0ng#Pass")
+                           account_type_id=account_type_id, user_type_id=AppConstants.CustomerUserTypeId,
+                           role_id=AppConstants.CustomerRoleId, password="Str0ng#Pass")
 
 
 def _update_request(email="example6@example.com"):
@@ -52,8 +54,13 @@ def _update_request(email="example6@example.com"):
 
 
 async def _row_counts(persisted):
-    """(users, customers, accounts) committed."""
-    return await persisted.count(User), await persisted.count(Customer), await persisted.count(Account)
+    """(users, user roles, customers, accounts) committed."""
+    return (await persisted.count(User), await persisted.count(UserRole), await persisted.count(Customer),
+            await persisted.count(Account))
+
+
+async def _roles_of(persisted, user_id):
+    return [user_role.RoleId for user_role in await persisted.all(select(UserRole).where(UserRole.UserId == user_id))]
 
 
 @pytest.fixture
@@ -109,9 +116,12 @@ class TestDependencies:
     """The customer service works through the injected user service and the caller's unit of work (mocks)."""
 
     async def test_create_customer_stages_the_user_through_the_user_service(self, mock_unit_of_work):
-        user, role = User(Id=uuid.UUID(int=1), RoleId=AppConstants.CustomerRoleId), Role(Id=1, Name="Customer")
+        # What stage_new_user returns: the new user with its user type and its role.
+        user = User(Id=uuid.UUID(int=1), UserTypeId=AppConstants.CustomerUserTypeId,
+                    user_type=UserType(Id=AppConstants.CustomerUserTypeId, Name="Customer"))
+        UserRole(user=user, role=Role(Id=AppConstants.CustomerRoleId, Name="Customer"))
         user_service = MagicMock(spec=IUserService)
-        user_service.stage_new_user = AsyncMock(return_value=(user, role))
+        user_service.stage_new_user = AsyncMock(return_value=user)
         mock_unit_of_work.account_types.get_by_id_async.return_value = MagicMock(Id=1, Type="Savings")
         mock_unit_of_work.accounts.exists_async.return_value = False
 
@@ -126,14 +136,27 @@ class TestDependencies:
 
         unit_of_work, user_request = user_service.stage_new_user.await_args.args
         assert unit_of_work is mock_unit_of_work
-        assert (user_request.email, user_request.role_id) == ("example5@example.com",
-                                                              AppConstants.CustomerRoleId)
+        assert (user_request.email, user_request.user_type_id, user_request.role_id) == \
+            ("example5@example.com", AppConstants.CustomerUserTypeId, AppConstants.CustomerRoleId)
         customer = mock_unit_of_work.customers.add_single.call_args.args[0]
         account = mock_unit_of_work.accounts.add_single.call_args.args[0]
         assert (customer.user, customer.Address) == (user, "3 Navy Road")
         assert (account.user, account.AccountTypeId, account.Balance) == (user, 1, Decimal("0.00"))
         mock_unit_of_work.save_changes_async.assert_awaited_once()
         assert (response.customer_id, response.accounts[0].account_id) == (customer.Id, account.Id)
+        assert (response.user_type, response.role_name) == ("Customer", "Customer")
+
+    async def test_delete_customer_stages_the_user_deletion_through_the_user_service(self, mock_unit_of_work):
+        customer = Customer(Id=uuid.UUID(int=2), user=User(Id=uuid.UUID(int=1)))
+        user_service = MagicMock(spec=IUserService)
+        mock_unit_of_work.customers.get_single_async.return_value = customer
+
+        await CustomerService(user_service).delete_customer(mock_unit_of_work, customer.user.Id)
+
+        user_service.ensure_user_can_be_deleted.assert_awaited_once_with(mock_unit_of_work, customer.user.Id)
+        mock_unit_of_work.customers.delete_single.assert_called_once_with(customer)
+        user_service.stage_user_deletion.assert_awaited_once_with(mock_unit_of_work, customer.user)
+        mock_unit_of_work.save_changes_async.assert_awaited_once()
 
     async def test_nothing_is_staged_for_an_unknown_account_type(self, mock_unit_of_work):
         user_service = MagicMock(spec=IUserService)
@@ -159,8 +182,10 @@ class TestCreateCustomer:
         user = await persisted.get(User, response.user_id)
         customer = await persisted.get(Customer, response.customer_id)
         account = await persisted.get(Account, response.accounts[0].account_id)
-        assert (user.Email, user.RoleId, customer.UserId, customer.Address) == \
-            ("example5@example.com", AppConstants.CustomerRoleId, user.Id, "3 Navy Road")
+        assert (user.Email, user.UserTypeId, customer.UserId, customer.Address, customer.UserTypeId) == \
+            ("example5@example.com", AppConstants.CustomerUserTypeId, user.Id, "3 Navy Road",
+             AppConstants.CustomerUserTypeId)
+        assert await _roles_of(persisted, user.Id) == [AppConstants.CustomerRoleId]
         assert (account.UserId, account.AccountTypeId, account.Balance, account.Active) == \
             (user.Id, AppConstants.SavingsAccountTypeId, Decimal("0.00"), True)
         save_spy.assert_awaited_once()
@@ -171,6 +196,7 @@ class TestCreateCustomer:
         assert isinstance(response, UserResponse)
         assert (response.role_id, response.role_name, response.address, response.active) == \
             (AppConstants.CustomerRoleId, "Customer", "3 Navy Road", True)
+        assert (response.user_type_id, response.user_type) == (AppConstants.CustomerUserTypeId, "Customer")
         assert len(response.accounts) == 1
         account = response.accounts[0]
         assert (account.account_type, account.balance, account.active) == ("Savings", Decimal("0.00"), True)
@@ -204,9 +230,11 @@ class TestCreateCustomer:
         assert await _row_counts(persisted) == before
         save_spy.assert_not_awaited()
 
-    async def test_failed_save_creates_nothing(self, customer_service, unit_of_work, persisted, failing_trigger):
-        # The account insert is refused: the user and the customer record must not be kept either.
-        await failing_trigger("BEFORE INSERT ON Accounts")
+    @pytest.mark.parametrize("table", ["Accounts", "UserRoles"])
+    async def test_failed_save_creates_nothing(self, customer_service, unit_of_work, persisted, failing_trigger,
+                                               table):
+        # One insert is refused: the user, its role, the customer record and the account must not be kept either.
+        await failing_trigger(f"BEFORE INSERT ON {table}")
         before = await _row_counts(persisted)
 
         with pytest.raises(PersistenceError):
@@ -349,26 +377,47 @@ class TestDeleteCustomer:
         assert await _row_counts(persisted) == before
         save_spy.assert_not_awaited()
 
-    async def test_customer_without_accounts_is_deleted_with_its_user(self, customer_service, unit_of_work,
-                                                                      persisted, customer_without_accounts,
-                                                                      save_spy):
+    async def test_customer_without_accounts_is_deleted_with_its_user_role_and_claims(self, customer_service,
+                                                                                      unit_of_work, persisted,
+                                                                                      customer_without_accounts,
+                                                                                      save_spy):
         created = await customer_without_accounts()
+        await unit_of_work.user_claims.add_single_async(UserClaim(UserId=created.user_id, ClaimType="endpoint",
+                                                                  ClaimValue="GET /api/accounts"))
+        save_spy.reset_mock()
 
         await customer_service.delete_customer(unit_of_work, created.user_id)
 
         assert await persisted.get(Customer, created.customer_id) is None
         assert await persisted.get(User, created.user_id) is None
+        assert await persisted.count(UserRole, UserRole.UserId == created.user_id) == 0
+        assert await persisted.count(UserClaim, UserClaim.UserId == created.user_id) == 0
         save_spy.assert_awaited_once()
 
-    async def test_customer_who_is_also_staff_is_restricted(self, customer_service, unit_of_work, persisted,
-                                                            customer_without_accounts):
+    async def test_failed_delete_keeps_every_row(self, customer_service, unit_of_work, persisted,
+                                                 customer_without_accounts, failing_trigger):
         created = await customer_without_accounts()
-        await unit_of_work.staff.add_single_async(Staff(UserId=created.user_id, Position="Teller"))
+        await failing_trigger("BEFORE DELETE ON Users")
+        before = await _row_counts(persisted)
 
-        with pytest.raises(DeleteRestrictedError, match="also a staff member"):
+        with pytest.raises(PersistenceError):
             await customer_service.delete_customer(unit_of_work, created.user_id)
 
-        assert await persisted.get(Customer, created.customer_id) is not None
+        assert await _row_counts(persisted) == before
+        assert await _roles_of(persisted, created.user_id) == [AppConstants.CustomerRoleId]
+
+    async def test_customer_cannot_also_be_a_staff_member(self, customer_service, unit_of_work, persisted,
+                                                          customer_without_accounts):
+        # A user belongs to one user type: the database refuses a staff record for a customer-type user, so a
+        # customer is never also a staff member.
+        created = await customer_without_accounts()
+
+        with pytest.raises(IntegrityError):
+            await unit_of_work.staff.add_single_async(Staff(UserId=created.user_id, Position="Teller"))
+
+        assert await persisted.count(Staff, Staff.UserId == created.user_id) == 0
+        await customer_service.delete_customer(unit_of_work, created.user_id)
+        assert await persisted.get(Customer, created.customer_id) is None
 
     @pytest.mark.parametrize("user", ["staff", "missing"])
     async def test_user_who_is_not_a_customer_is_not_found(self, customer_service, unit_of_work, bank, user):
@@ -467,6 +516,8 @@ class TestGetCustomers:
         assert [(account.account_number, account.account_type, account.balance) for account in ada.accounts] == \
             [("2600000001", "Savings", Decimal("100.00")), ("2600000002", "Current", Decimal("50.00"))]
         assert all(customer.role_name == "Customer" and customer.customer_id for customer in customers)
+        assert all((customer.user_type_id, customer.user_type) == (AppConstants.CustomerUserTypeId, "Customer")
+                   for customer in customers)
 
     async def test_get_all_customers_sorts_through_one_join_and_loads_related_rows_separately(
             self, customer_service, unit_of_work, sql_statements):

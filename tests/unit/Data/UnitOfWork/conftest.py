@@ -1,4 +1,5 @@
-"""Fixtures for the unit of work tests: sessions that record what the unit of work does with them.
+"""Fixtures for the unit of work tests: sessions that record what the unit of work does with them, and a trigger
+that makes the database refuse a write.
 
 The database fixtures (engine, session_factory, bank, persisted, ...) come from tests/unit/Data/conftest.py.
 """
@@ -38,6 +39,14 @@ class ClosingFailsSession(RecordingSession):
         raise ConnectionError("connection lost while closing")
 
 
+class CommitFailsSession(RecordingSession):
+    """A session whose connection breaks while it commits: nothing is committed."""
+
+    async def commit(self):
+        self.calls.append("commit")
+        raise ConnectionError("connection lost while committing")
+
+
 class RecordingSessionFactory:
     """A session factory (like async_sessionmaker) that keeps every session it creates."""
 
@@ -59,3 +68,21 @@ def recording_factory(engine):
 @pytest.fixture
 def closing_fails_factory(engine):
     return RecordingSessionFactory(engine, ClosingFailsSession)
+
+
+@pytest.fixture
+def commit_fails_factory(engine):
+    return RecordingSessionFactory(engine, CommitFailsSession)
+
+
+@pytest.fixture
+def failing_trigger(engine):
+    """Install a trigger that makes the database refuse a statement (as a broken constraint would), e.g.
+    ``await failing_trigger("BEFORE INSERT ON Accounts")``. Install it before the unit of work under test writes."""
+
+    async def _install(timing_and_table):
+        async with engine.begin() as connection:
+            await connection.exec_driver_sql(
+                f"CREATE TRIGGER refuse_in_test {timing_and_table} BEGIN SELECT RAISE(ABORT, 'refused by test'); END")
+
+    return _install

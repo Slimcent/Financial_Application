@@ -43,6 +43,8 @@ EMAIL_IN_USE_MESSAGE = "The email address is already in use."
 CHECK_MESSAGES = {
     "ck_Accounts_balance_non_negative": "The balance of an account cannot become negative.",
     "ck_Transactions_amount_positive": "A transaction amount must be greater than zero.",
+    "ck_Staff_user_type_staff": "A staff record belongs to a user of the staff user type.",
+    "ck_Customers_user_type_customer": "A customer record belongs to a user of the customer user type.",
 }
 
 

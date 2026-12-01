@@ -1,21 +1,24 @@
 """UserService (Services/Implementations/UserService.py), run through a unit of work on the SQLite test database.
 
-The `bank` rows (tests/unit/Data/conftest.py): customers Ada, Ben and Cy and staff member Dee, each with accounts;
-Ada's and Ben's savings accounts have a deposit.
+The `bank` rows (tests/unit/Data/conftest.py): customers Ada, Ben and Cy (customer user type, customer role) and staff
+member Dee (staff user type, staff role), each with accounts; Ada's and Ben's savings accounts have a deposit.
 """
 import uuid
 from unittest.mock import AsyncMock
 
 import pytest
+from sqlalchemy import select, update
 
 from Data.Implementations.unit_of_work import UnitOfWork
 from Infrastructure.Security import verify_password
 from Models.Constants.AppConstants import AppConstants
 from Models.Dtos.Request.UpdateUserRequest import UpdateUserRequest
 from Models.Dtos.Request.UserRequest import UserRequest
+from Models.Dtos.Request.UserRoleRequest import UserRoleRequest
 from Models.Dtos.Response.UserResponse import UserResponse
-from Models.Entities import Account, Role, User
-from Services.Exceptions.domain_exceptions import ConflictError, DeleteRestrictedError, NotFoundError
+from Models.Entities import Account, Role, User, UserClaim, UserRole, UserType
+from Services.Exceptions.domain_exceptions import (BusinessRuleError, ConflictError, DeleteRestrictedError,
+                                                   NotFoundError, PersistenceError)
 from Services.Implementations import UserService as user_service_module
 from Services.Implementations.UserService import UserService
 from Services.Interfaces.i_user_service import IUserService
@@ -27,8 +30,10 @@ pytestmark = SERVICE_TEST_MARKS
 MISSING_USER_ID = uuid.UUID(int=404)
 
 
-def _user_request(email="example10@example.com", role_id=AppConstants.CustomerRoleId):
-    return UserRequest(last_name="Turing", first_name="Alan", email=email, role_id=role_id, password="Str0ng#Pass")
+def _user_request(email="example10@example.com", user_type_id=AppConstants.CustomerUserTypeId,
+                  role_id=AppConstants.CustomerRoleId):
+    return UserRequest(last_name="Turing", first_name="Alan", email=email, user_type_id=user_type_id, role_id=role_id,
+                       password="Str0ng#Pass")
 
 
 def _update_request(email="example8@example.com"):
@@ -37,6 +42,41 @@ def _update_request(email="example8@example.com"):
 
 async def _user_count(persisted):
     return await persisted.count(User)
+
+
+async def _user_and_role_counts(persisted):
+    return await persisted.count(User), await persisted.count(UserRole)
+
+
+async def _role_of(persisted, user_id):
+    """The RoleId of every UserRoles row of the user (a user has one)."""
+    return [user_role.RoleId for user_role in await persisted.all(select(UserRole).where(UserRole.UserId == user_id))]
+
+
+@pytest.fixture
+def set_user_type_active(session_factory):
+    """Activate or deactivate a user type (committed, outside the unit of work under test)."""
+
+    async def _set_user_type_active(user_type_id, active):
+        async with session_factory() as session:
+            await session.execute(update(UserType).where(UserType.Id == user_type_id).values(Active=active))
+            await session.commit()
+
+    return _set_user_type_active
+
+
+@pytest.fixture
+def other_user_type(session_factory):
+    """Add a user type that AppConstants.UserTypeRoleIds does not know (committed); returns its Id."""
+
+    async def _other_user_type():
+        async with session_factory() as session:
+            user_type = UserType(Name="Partner")
+            session.add(user_type)
+            await session.commit()
+            return user_type.Id
+
+    return _other_user_type
 
 
 @pytest.fixture
@@ -74,9 +114,71 @@ class TestCreateUser:
 
         stored = await persisted.get(User, user_id)
         assert isinstance(user_id, uuid.UUID)
-        assert (stored.LastName, stored.FirstName, stored.Email, stored.RoleId, stored.Active) == \
-            ("Turing", "Alan", "example10@example.com", AppConstants.CustomerRoleId, True)
+        assert (stored.LastName, stored.FirstName, stored.Email, stored.UserTypeId, stored.Active) == \
+            ("Turing", "Alan", "example10@example.com", AppConstants.CustomerUserTypeId, True)
         save_spy.assert_awaited_once()
+
+    async def test_user_gets_its_user_type_and_exactly_one_role_in_the_same_save(self, user_service, unit_of_work,
+                                                                                 persisted, save_spy):
+        user_id = await user_service.create_user(unit_of_work, _user_request())
+
+        assert (await persisted.get(User, user_id)).UserTypeId == AppConstants.CustomerUserTypeId
+        assert await _role_of(persisted, user_id) == [AppConstants.CustomerRoleId]
+        save_spy.assert_awaited_once()
+
+    @pytest.mark.parametrize("role_id", [AppConstants.StaffRoleId, AppConstants.AdminRoleId,
+                                         AppConstants.SuperAdminRoleId], ids=["staff", "admin", "super-admin"])
+    async def test_staff_user_gets_the_selected_staff_role(self, user_service, unit_of_work, persisted, role_id):
+        user_id = await user_service.create_user(unit_of_work, _user_request(
+            user_type_id=AppConstants.StaffUserTypeId, role_id=role_id))
+
+        assert (await persisted.get(User, user_id)).UserTypeId == AppConstants.StaffUserTypeId
+        assert await _role_of(persisted, user_id) == [role_id]
+
+    async def test_user_and_role_are_saved_all_or_nothing(self, user_service, unit_of_work, persisted,
+                                                          failing_trigger):
+        await failing_trigger("BEFORE INSERT ON UserRoles")
+        before = await _user_and_role_counts(persisted)
+
+        with pytest.raises(PersistenceError):
+            await user_service.create_user(unit_of_work, _user_request())
+
+        assert await _user_and_role_counts(persisted) == before
+        assert await persisted.count(User, User.Email == "example10@example.com") == 0
+
+    async def test_unknown_user_type_is_not_found(self, user_service, unit_of_work, persisted, save_spy):
+        before = await _user_and_role_counts(persisted)
+
+        with pytest.raises(NotFoundError, match="User type with Id 99"):
+            await user_service.create_user(unit_of_work, _user_request(user_type_id=99, role_id=1))
+
+        assert await _user_and_role_counts(persisted) == before
+        save_spy.assert_not_awaited()
+
+    async def test_inactive_user_type_is_refused(self, user_service, unit_of_work, persisted, save_spy,
+                                                 set_user_type_active):
+        await set_user_type_active(AppConstants.CustomerUserTypeId, False)
+        before = await _user_and_role_counts(persisted)
+
+        with pytest.raises(BusinessRuleError, match="not active"):
+            await user_service.create_user(unit_of_work, _user_request())
+
+        assert await _user_and_role_counts(persisted) == before
+        save_spy.assert_not_awaited()
+
+    async def test_role_that_does_not_fit_the_user_type_is_refused_by_the_service_too(self, user_service,
+                                                                                      unit_of_work, persisted,
+                                                                                      save_spy):
+        # A request that bypassed its own validation (model_construct) meets the same rule in the service.
+        request = UserRequest.model_construct(last_name="Turing", first_name="Alan", email="example10@example.com",
+                                              user_type_id=AppConstants.CustomerUserTypeId,
+                                              role_id=AppConstants.AdminRoleId, password="Str0ng#Pass")
+
+        with pytest.raises(BusinessRuleError, match="not a role a user of user type"):
+            await user_service.create_user(unit_of_work, request)
+
+        assert await persisted.count(User, User.Email == "example10@example.com") == 0
+        save_spy.assert_not_awaited()
 
     async def test_password_is_stored_hashed(self, user_service, unit_of_work, persisted):
         user_id = await user_service.create_user(unit_of_work, _user_request())
@@ -113,11 +215,14 @@ class TestCreateUser:
         assert await _user_count(persisted) == before
         save_spy.assert_not_awaited()
 
-    async def test_unknown_role_is_not_found(self, user_service, unit_of_work, persisted, save_spy):
+    async def test_unknown_role_is_not_found(self, user_service, unit_of_work, persisted, save_spy,
+                                             other_user_type):
+        # A user type without a role rule (AppConstants.UserTypeRoleIds) lets the request through to the service.
+        user_type_id = await other_user_type()
         before = await _user_count(persisted)
 
         with pytest.raises(NotFoundError, match="Role with Id 99"):
-            await user_service.create_user(unit_of_work, _user_request(role_id=99))
+            await user_service.create_user(unit_of_work, _user_request(user_type_id=user_type_id, role_id=99))
 
         assert await _user_count(persisted) == before
         save_spy.assert_not_awaited()
@@ -137,11 +242,12 @@ class TestCreateUser:
     async def test_stage_new_user_stages_without_saving(self, user_service, unit_of_work, persisted, save_spy):
         before = await _user_count(persisted)
 
-        user, role = await user_service.stage_new_user(unit_of_work, _user_request())
+        user = await user_service.stage_new_user(unit_of_work, _user_request())
 
-        assert isinstance(user, User) and isinstance(role, Role)
-        assert (role.Id, role.Name, user.RoleId) == (AppConstants.CustomerRoleId, "Customer",
-                                                      AppConstants.CustomerRoleId)
+        assert isinstance(user, User)
+        assert isinstance(user.user_type, UserType) and isinstance(user.user_role, UserRole)
+        assert (user.user_type.Name, user.user_role.role.Name) == ("Customer", "Customer")
+        assert isinstance(user.user_role.role, Role)
         assert verify_password("Str0ng#Pass", user.Password)
         assert await _user_count(persisted) == before
         save_spy.assert_not_awaited()
@@ -149,6 +255,7 @@ class TestCreateUser:
         await unit_of_work.save_changes_async()  # the caller saves
 
         assert (await persisted.get(User, user.Id)).Email == "example10@example.com"
+        assert await _role_of(persisted, user.Id) == [AppConstants.CustomerRoleId]
 
 
 # ---------------------------------------------------------------------------
@@ -190,6 +297,8 @@ class TestUpdateUser:
         assert isinstance(response, UserResponse)
         assert (response.user_id, response.email, response.role_name) == (bank.user_ids["Ben"],
                                                                           "example8@example.com", "Customer")
+        assert (response.user_type_id, response.user_type, response.role_id) == \
+            (AppConstants.CustomerUserTypeId, "Customer", AppConstants.CustomerRoleId)
         save_spy.assert_awaited_once()
 
     async def test_keeping_the_own_email_is_allowed(self, user_service, unit_of_work, persisted, bank):
@@ -223,7 +332,68 @@ class TestUpdateUser:
 
 
 # ---------------------------------------------------------------------------
-# delete_user / ensure_user_can_be_deleted
+# change_user_role
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+class TestChangeUserRole:
+    @pytest.mark.parametrize("role_id, role_name", [(AppConstants.AdminRoleId, "Admin"),
+                                                    (AppConstants.SuperAdminRoleId, "SuperAdmin"),
+                                                    (AppConstants.StaffRoleId, "Staff")])
+    async def test_staff_member_gets_another_staff_role(self, user_service, unit_of_work, persisted, bank, save_spy,
+                                                        role_id, role_name):
+        response = await user_service.change_user_role(unit_of_work, UserRoleRequest(user_id=bank.user_ids["Dee"],
+                                                                                     role_id=role_id))
+
+        assert (response.user_id, response.role_id, response.role_name, response.user_type) == \
+            (bank.user_ids["Dee"], role_id, role_name, "Staff")
+        assert await _role_of(persisted, bank.user_ids["Dee"]) == [role_id]  # still one role
+        assert (await persisted.get(UserRole, bank.user_role_ids["Dee"])).RoleId == role_id  # the same row
+        save_spy.assert_awaited_once()
+
+    @pytest.mark.parametrize("role_id", [AppConstants.StaffRoleId, AppConstants.AdminRoleId,
+                                         AppConstants.SuperAdminRoleId])
+    async def test_customer_cannot_get_a_staff_role(self, user_service, unit_of_work, persisted, bank, save_spy,
+                                                    role_id):
+        with pytest.raises(BusinessRuleError, match="not a role a user of user type"):
+            await user_service.change_user_role(unit_of_work, UserRoleRequest(user_id=bank.user_ids["Ada"],
+                                                                              role_id=role_id))
+
+        assert await _role_of(persisted, bank.user_ids["Ada"]) == [AppConstants.CustomerRoleId]
+        save_spy.assert_not_awaited()
+
+    async def test_staff_member_cannot_get_the_customer_role(self, user_service, unit_of_work, persisted, bank):
+        with pytest.raises(BusinessRuleError):
+            await user_service.change_user_role(unit_of_work, UserRoleRequest(user_id=bank.user_ids["Dee"],
+                                                                              role_id=AppConstants.CustomerRoleId))
+
+        assert await _role_of(persisted, bank.user_ids["Dee"]) == [AppConstants.StaffRoleId]
+
+    async def test_user_without_a_role_gets_one(self, user_service, unit_of_work, persisted, bank, session_factory):
+        async with UnitOfWork(session_factory) as other:
+            await other.user_roles.delete_by_id_async(bank.user_role_ids["Dee"])
+
+        response = await user_service.change_user_role(unit_of_work, UserRoleRequest(
+            user_id=bank.user_ids["Dee"], role_id=AppConstants.AdminRoleId))
+
+        assert response.role_name == "Admin"
+        assert await _role_of(persisted, bank.user_ids["Dee"]) == [AppConstants.AdminRoleId]
+
+    @pytest.mark.parametrize("missing", ["user", "role"])
+    async def test_missing_user_or_role_is_not_found(self, user_service, unit_of_work, persisted, bank, missing,
+                                                     save_spy):
+        user_id = MISSING_USER_ID if missing == "user" else bank.user_ids["Dee"]
+        role_id = 99 if missing == "role" else AppConstants.AdminRoleId
+
+        with pytest.raises(NotFoundError):
+            await user_service.change_user_role(unit_of_work, UserRoleRequest(user_id=user_id, role_id=role_id))
+
+        assert await _role_of(persisted, bank.user_ids["Dee"]) == [AppConstants.StaffRoleId]
+        save_spy.assert_not_awaited()
+
+
+# ---------------------------------------------------------------------------
+# delete_user / ensure_user_can_be_deleted / stage_user_deletion
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
@@ -236,6 +406,60 @@ class TestDeleteUser:
 
         assert await persisted.get(User, user_id) is None
         save_spy.assert_awaited_once()
+
+    async def test_user_is_deleted_with_its_role_and_claims(self, user_service, unit_of_work, persisted,
+                                                           created_user_id, save_spy):
+        user_id = await created_user_id()
+        await unit_of_work.user_claims.add_range_async([
+            UserClaim(UserId=user_id, ClaimType="endpoint", ClaimValue="GET /api/accounts"),
+            UserClaim(UserId=user_id, ClaimType="endpoint", ClaimValue="GET /api/transactions"),
+        ])
+        save_spy.reset_mock()
+
+        await user_service.delete_user(unit_of_work, user_id)
+
+        assert await persisted.get(User, user_id) is None
+        assert await persisted.count(UserRole, UserRole.UserId == user_id) == 0
+        assert await persisted.count(UserClaim, UserClaim.UserId == user_id) == 0
+        save_spy.assert_awaited_once()
+
+    async def test_failed_delete_keeps_the_user_its_role_and_its_claims(self, user_service, unit_of_work, persisted,
+                                                                        created_user_id, failing_trigger):
+        user_id = await created_user_id()
+        await unit_of_work.user_claims.add_single_async(UserClaim(UserId=user_id, ClaimType="endpoint",
+                                                                  ClaimValue="GET /api/accounts"))
+        await failing_trigger("BEFORE DELETE ON Users")
+
+        with pytest.raises(PersistenceError):
+            await user_service.delete_user(unit_of_work, user_id)
+
+        assert await persisted.get(User, user_id) is not None
+        assert await persisted.count(UserRole, UserRole.UserId == user_id) == 1
+        assert await persisted.count(UserClaim, UserClaim.UserId == user_id) == 1
+
+    async def test_other_users_keep_their_roles_and_claims(self, user_service, unit_of_work, persisted, bank,
+                                                           created_user_id):
+        user_id = await created_user_id()
+        await unit_of_work.user_claims.add_single_async(UserClaim(UserId=bank.user_ids["Dee"], ClaimType="endpoint",
+                                                                  ClaimValue="GET /api/accounts"))
+
+        await user_service.delete_user(unit_of_work, user_id)
+
+        assert await persisted.count(UserRole) == len(bank.user_ids)
+        assert await persisted.count(UserClaim, UserClaim.UserId == bank.user_ids["Dee"]) == 1
+
+    async def test_stage_user_deletion_stages_without_saving(self, user_service, unit_of_work, persisted,
+                                                             created_user_id, save_spy):
+        user_id = await created_user_id()
+        user = await unit_of_work.users.get_by_id_async(user_id)
+
+        await user_service.stage_user_deletion(unit_of_work, user)
+
+        assert await persisted.get(User, user_id) is not None
+        save_spy.assert_not_awaited()
+        await unit_of_work.save_changes_async()  # the caller saves
+        assert await persisted.get(User, user_id) is None
+        assert await persisted.count(UserRole, UserRole.UserId == user_id) == 0
 
     @pytest.mark.parametrize("name, record", [("Ada", "customer"), ("Dee", "staff")])
     async def test_user_with_a_customer_or_staff_record_is_restricted(self, user_service, unit_of_work, persisted,

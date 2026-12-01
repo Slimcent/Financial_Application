@@ -1,8 +1,9 @@
-"""Contract of the staff service: staff members (a user with the staff role and a staff record).
+"""Contract of the staff service: staff members (a user of the staff user type with the staff, admin or super admin
+role, and a staff record).
 
 Every method is given the caller's unit of work, which must be active (``async with``). Methods that change data
-save their changes through it before they return: each is one transaction, so a staff member and its user are
-always created, updated or deleted together. Errors are raised as the domain errors in Services/Exceptions.
+save their changes through it before they return: each is one transaction, so a staff member, its user and the
+user's role are always created or deleted together. Errors are raised as the domain errors in Services/Exceptions.
 """
 import uuid
 from abc import ABC, abstractmethod
@@ -17,9 +18,11 @@ class IStaffService(ABC):
 
     @abstractmethod
     async def create_staff(self, unit_of_work: IUnitOfWork, request: StaffCreateRequest) -> UserResponse:
-        """Create the user and its staff record; returns the new staff member.
+        """Create the user (of the request's user type - the staff user type - with the request's role: staff, admin
+        or super admin) and its staff record; returns the new staff member.
 
-        Raises NotFoundError if the staff role is not seeded, ConflictError if the email address is in use.
+        Raises NotFoundError if the user type or the role does not exist, BusinessRuleError if the user type is not
+        active, ConflictError if the email address is in use.
         """
 
     @abstractmethod
@@ -44,8 +47,7 @@ class IStaffService(ABC):
 
     @abstractmethod
     async def delete_staff(self, unit_of_work: IUnitOfWork, user_id: uuid.UUID) -> None:
-        """Delete the staff record and its user together.
+        """Delete the staff record, its user and the user's role and claims together.
 
-        Raises NotFoundError, or DeleteRestrictedError if the user has accounts or transactions or is also a
-        customer.
+        Raises NotFoundError, or DeleteRestrictedError if the user has accounts or transactions.
         """

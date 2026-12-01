@@ -16,12 +16,14 @@ from Data.Seed import lookup_seed
 from Data.Seed.lookup_seed import (LOOKUP_SEEDS, LookupSeedError, is_database_seeded_async,
                                    missing_lookup_rows_async, seed_lookups_async, seed_lookups_on_first_run_async)
 from Models.Constants.AppConstants import AppConstants
-from Models.Entities import AccountType, Base, Role, TransactionMode, TransactionStatus, TransactionType
+from Models.Entities import AccountType, Base, Role, TransactionMode, TransactionStatus, TransactionType, UserType
 
 pytestmark = [pytest.mark.filterwarnings("error::sqlalchemy.exc.SAWarning")]
 
 EXPECTED_ROWS = {
-    Role: {AppConstants.CustomerRoleId: "Customer", AppConstants.StaffRoleId: "Staff"},
+    Role: {AppConstants.CustomerRoleId: "Customer", AppConstants.StaffRoleId: "Staff",
+           AppConstants.AdminRoleId: "Admin", AppConstants.SuperAdminRoleId: "SuperAdmin"},
+    UserType: {AppConstants.CustomerUserTypeId: "Customer", AppConstants.StaffUserTypeId: "Staff"},
     AccountType: {AppConstants.SavingsAccountTypeId: "Savings", AppConstants.CurrentAccountTypeId: "Current"},
     TransactionType: {AppConstants.DepositTransactionTypeId: "Deposit",
                       AppConstants.TransferTransactionTypeId: "Transfer",
@@ -38,8 +40,9 @@ BANK_MISSING_ROWS = {TransactionType: {AppConstants.WithdrawalTransactionTypeId:
                      TransactionStatus: {AppConstants.FailedTransactionStatusId: "Failed"}}
 
 # Which lookup table each AppConstants identifier belongs to (by the end of the constant's name).
-CONSTANT_SUFFIXES = {"RoleId": Role, "AccountTypeId": AccountType, "TransactionTypeId": TransactionType,
-                     "TransactionModeId": TransactionMode, "TransactionStatusId": TransactionStatus}
+CONSTANT_SUFFIXES = {"RoleId": Role, "UserTypeId": UserType, "AccountTypeId": AccountType,
+                     "TransactionTypeId": TransactionType, "TransactionModeId": TransactionMode,
+                     "TransactionStatusId": TransactionStatus}
 
 
 @pytest_asyncio.fixture
@@ -80,6 +83,18 @@ def test_every_lookup_identifier_constant_is_seeded(constant):
     seeded = next(seed for seed in LOOKUP_SEEDS if seed.model is model)
 
     assert getattr(AppConstants, constant) in seeded.rows
+
+
+def test_user_type_role_rules_refer_to_seeded_user_types_and_roles():
+    # The user creation requests and the user service check a user's role against AppConstants.UserTypeRoleIds.
+    seeded = {seed.model: seed.rows for seed in LOOKUP_SEEDS}
+
+    assert set(AppConstants.UserTypeRoleIds) == set(seeded[UserType])
+    for role_ids in AppConstants.UserTypeRoleIds.values():
+        assert set(role_ids) <= set(seeded[Role])
+    # every role belongs to exactly one user type
+    all_role_ids = [role_id for role_ids in AppConstants.UserTypeRoleIds.values() for role_id in role_ids]
+    assert sorted(all_role_ids) == sorted(seeded[Role])
 
 
 def test_no_two_constants_of_a_table_share_an_identifier():
@@ -227,8 +242,7 @@ class TestExplicitSeeding:
         async with UnitOfWork(empty_session_factory) as unit_of_work:
             await seed_lookups_async(unit_of_work)
 
-        assert (await _rows(empty_session_factory))[Role] == {AppConstants.CustomerRoleId: "Client",
-                                                              AppConstants.StaffRoleId: "Staff"}
+        assert (await _rows(empty_session_factory))[Role] == {**EXPECTED_ROWS[Role], AppConstants.CustomerRoleId: "Client"}
         assert "Roles Id 1 is named 'Client', AppConstants expects 'Customer'" in caplog.text
 
     async def test_contradicting_lookup_data_is_reported_before_writing(self, empty_session_factory):

@@ -10,11 +10,14 @@ The project separates application workflows, business logic, persistence, models
 
 * Customer management
 * Staff management
+* User types (customer, staff) and roles (customer, staff, admin, super admin): every user has exactly one of each, selected when the user is created
+* Changing a user's role (within the roles of its user type)
+* Claims (endpoints) for roles and for individual users, for authorisation later
 * User management
 * Account ownership and customer relationships
 * Active account and user validation
 * Customer deactivation (the customer and all of the customer's accounts)
-* Deleting users, customers and staff only when they have no accounts or transactions
+* Deleting users, customers and staff only when they have no accounts or transactions (together with the user's role and claims)
 
 ### Account Management
 
@@ -186,9 +189,13 @@ Filtering and pagination are done by the database. The non-paginated list return
 The domain model includes entities representing:
 
 * Users
+* User types
 * Customers
 * Staff
 * Roles
+* User roles
+* User claims
+* Role claims
 * Accounts
 * Account types
 * Transactions
@@ -202,7 +209,7 @@ These models are mapped to the relational database through SQLAlchemy.
 
 Database operations are separated from the business logic through a generic repository and a unit of work.
 
-Each service operation receives a unit of work from its caller, reads and stages changes through the unit of work's repositories, and saves them in one transaction. Services implement interfaces and are wired together in a composition root (`Infrastructure/DependencyInjection`). When an operation cannot be carried out, the service raises a domain error (for example not found, conflict or business rule) and nothing is saved.
+Each service operation receives a unit of work from its caller, reads and stages changes through the unit of work's repositories, and saves them in one transaction. For changes to two or more tables that must be saved together, the unit of work also has transactions: `begin_transaction_async()`, `commit_transaction_async()` and `rollback_transaction_async()` — every repository operation in between runs on the same session and is committed (or rolled back) at once. Services implement interfaces and are wired together in a composition root (`Infrastructure/DependencyInjection`). When an operation cannot be carried out, the service raises a domain error (for example not found, conflict or business rule) and nothing is saved.
 
 This provides a clearer separation between:
 
@@ -237,7 +244,7 @@ which can be used to maintain database migrations as the models evolve. Create o
 alembic upgrade head
 ```
 
-The lookup data (roles, account types, transaction types, modes and statuses) is seeded by the application: missing rows are added when it starts, all of them on the first run. It can also be run on its own:
+The lookup data (roles, user types, account types, transaction types, modes and statuses) is seeded by the application: missing rows are added when it starts, all of them on the first run. It can also be run on its own:
 
 ```bash
 python -m Data.Seed.lookup_seed

@@ -1,4 +1,5 @@
-"""UserResponse (Models/Dtos/Response/UserResponse.py): a user, with its customer or staff details."""
+"""UserResponse (Models/Dtos/Response/UserResponse.py): a user with its user type and role, and its customer or staff
+details."""
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -11,8 +12,9 @@ from Services.Extensions.response_mappers import to_customer_response, to_staff_
 
 # Every field is optional: a response carries the customer details or the staff details, not both.
 FIELDS_WITHOUT_DEFAULT_VALUE = ["user_id", "customer_id", "staff_id", "last_name", "first_name", "email", "address",
-                                "position", "role_id", "role_name", "active", "created_at"]
-TEXT_FIELDS = ["last_name", "first_name", "email", "address", "position", "role_name"]
+                                "position", "user_type_id", "user_type", "role_id", "role_name", "active",
+                                "created_at"]
+TEXT_FIELDS = ["last_name", "first_name", "email", "address", "position", "user_type", "role_name"]
 GUID_FIELDS = ["user_id", "customer_id", "staff_id"]
 
 
@@ -67,8 +69,10 @@ def test_invalid_identifier_is_rejected(user_response_payload, field, invalid_op
     assert_rejected(UserResponse, {**user_response_payload, field: invalid_optional_guid}, field)
 
 
-def test_invalid_role_id_is_rejected(user_response_payload, invalid_optional_integer, assert_rejected):
-    assert_rejected(UserResponse, {**user_response_payload, "role_id": invalid_optional_integer}, "role_id")
+@pytest.mark.parametrize("field", ["user_type_id", "role_id"])
+def test_invalid_integer_identifier_is_rejected(user_response_payload, field, invalid_optional_integer,
+                                                assert_rejected):
+    assert_rejected(UserResponse, {**user_response_payload, field: invalid_optional_integer}, field)
 
 
 def test_role_name_is_not_a_valid_role_id(user_response_payload, assert_rejected):
@@ -118,6 +122,7 @@ def test_customer_maps_to_a_valid_response(entity_graph):
         (entity_graph.ada.Id, entity_graph.customer.Id, None)
     assert (response.address, response.position, response.role_id, response.role_name) == \
         ("1 Main Street", None, 1, "Customer")
+    assert (response.user_type_id, response.user_type) == (1, "Customer")
     assert (response.active, response.created_at) == (True, entity_graph.ada.CreatedAt)
     # accounts ordered by account type, balances kept as Decimals
     assert [(account.account_number, account.balance) for account in response.accounts] == \
@@ -129,14 +134,16 @@ def test_staff_maps_to_a_valid_response(entity_graph):
 
     assert (response.user_id, response.staff_id, response.customer_id) == \
         (entity_graph.dee.Id, entity_graph.staff.Id, None)
-    assert (response.position, response.address, response.role_name, response.active, response.accounts) == \
-        ("Teller", None, "Staff", False, [])
+    assert (response.position, response.address, response.active, response.accounts) == ("Teller", None, False, [])
+    assert (response.user_type_id, response.user_type, response.role_id, response.role_name) == \
+        (2, "Staff", 3, "Admin")
 
 
-def test_user_without_a_loaded_role_keeps_its_role_id(entity_graph):
-    response = to_user_response(entity_graph.ben, None)
+def test_user_without_a_role_maps_to_no_role(entity_graph):
+    response = to_user_response(entity_graph.ben)
 
-    assert (response.role_id, response.role_name) == (1, None)
+    assert (response.user_type_id, response.user_type, response.role_id, response.role_name) == \
+        (1, "Customer", None, None)
 
 
 def test_mapped_response_round_trips_through_json(entity_graph):

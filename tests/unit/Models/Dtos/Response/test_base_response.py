@@ -13,8 +13,12 @@ from Models.Dtos.Response.AccountResponse import AccountResponse
 from Models.Dtos.Response.AccountTypeResponse import AccountTypeResponse
 from Models.Dtos.Response.AccountsResponse import AccountsResponse
 from Models.Dtos.Response.LoginResponse import LoginResponse
+from Models.Dtos.Response.RoleClaimResponse import RoleClaimResponse
 from Models.Dtos.Response.RoleResponse import RoleResponse
+from Models.Dtos.Response.UserClaimResponse import UserClaimResponse
 from Models.Dtos.Response.UserResponse import UserResponse
+from Models.Dtos.Response.UserRoleResponse import UserRoleResponse
+from Models.Dtos.Response.UserTypeResponse import UserTypeResponse
 from Models.Dtos.Response.base_response import BaseResponse, GuidId, IntegerId, Money
 from Models.Dtos.Response.paged_response import PagedResponse
 from Models.Dtos.Response.transaction_response import TransactionResponse, TransactionsResponse
@@ -26,7 +30,11 @@ RESPONSE_MODELS = [
     (AccountTypeResponse, "account_type_response_payload"),
     (LoginResponse, "login_response_payload"),
     (RoleResponse, "role_response_payload"),
+    (RoleClaimResponse, "role_claim_response_payload"),
+    (UserClaimResponse, "user_claim_response_payload"),
     (UserResponse, "user_response_payload"),
+    (UserRoleResponse, "user_role_response_payload"),
+    (UserTypeResponse, "user_type_response_payload"),
     (PagedResponse, "paged_response_payload"),
     (TransactionResponse, "transaction_response_payload"),
     (TransactionsResponse, "transactions_response_payload"),

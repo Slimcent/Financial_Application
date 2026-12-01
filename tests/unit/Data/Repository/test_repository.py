@@ -25,6 +25,7 @@ from sqlalchemy.orm import joinedload, selectinload
 from Data.Implementations.unit_of_work import UnitOfWork
 from Models.Dtos.Response.paged_response import PagedResponse
 from Models.Entities import Account, AccountType, Role, User
+from tests.unit.Data.conftest import ROLES
 
 # SQLAlchemy warnings point at ORM misuse (e.g. an object that will not be saved), so they fail the tests; only
 # SQLite's note that it stores DECIMAL as a floating point number is expected.
@@ -33,6 +34,7 @@ pytestmark = [pytest.mark.asyncio,
               pytest.mark.filterwarnings("ignore:Dialect sqlite\\+aiosqlite does \\*not\\* support Decimal")]
 
 ALL_ACCOUNTS = ["2600000001", "2600000002", "2600000003", "2600000004", "2600000005"]
+SEEDED_ROLES = len(ROLES)
 MISSING_GUID = uuid.UUID(int=7)
 
 
@@ -118,11 +120,13 @@ class TestIncludes:
 
     async def test_several_includes_and_collections(self, unit_of_work, bank):
         user = await unit_of_work.users.get_by_id_async(bank.user_ids["Ada"],
-                                                        includes=["accounts.account_type", "customer", "Role"])
+                                                        includes=["accounts.account_type", "customer", "user_type",
+                                                                  "user_role.role"])
 
         assert sorted((account.AccountNumber, account.account_type.Type) for account in user.accounts) == \
                [("2600000001", "Savings"), ("2600000002", "Current")]
-        assert (user.customer.Address, user.Role.Name) == ("Ada Street", "Customer")
+        assert (user.customer.Address, user.user_type.Name, user.user_role.role.Name) == \
+               ("Ada Street", "Customer", "Customer")
 
     async def test_include_applies_to_every_entity_of_a_range(self, unit_of_work):
         users = await unit_of_work.users.get_range_async(includes=[User.accounts], order_by=[User.FirstName])
@@ -468,10 +472,10 @@ class TestAdd:
         roles = [new_role(), new_role()]
 
         assert unit_of_work.roles.add_range(iter(roles)) == roles
-        assert await persisted.count(Role) == 2
+        assert await persisted.count(Role) == SEEDED_ROLES
         await unit_of_work.save_changes_async()
 
-        assert await persisted.count(Role) == 4
+        assert await persisted.count(Role) == SEEDED_ROLES + 2
 
     async def test_saved_entity_gets_its_generated_key_and_defaults(self, unit_of_work, new_account):
         account = unit_of_work.accounts.add_single(new_account(balance=None))
@@ -484,7 +488,8 @@ class TestAdd:
         assert account.UpdatedAt == account.CreatedAt
 
     async def test_related_new_objects_are_saved_with_a_staged_entity(self, unit_of_work, bank, persisted):
-        user = User(LastName="Quinn", FirstName="Eve", Email="example@example.com", RoleId=bank.role_ids["Customer"],
+        user = User(LastName="Quinn", FirstName="Eve", Email="example@example.com",
+                    UserTypeId=bank.user_type_ids["Customer"],
                     Password="hash")
         user.accounts.append(Account(AccountTypeId=bank.account_type_ids["Savings"], AccountNumber="2711111111"))
 
@@ -525,7 +530,7 @@ class TestAdd:
         roles = await unit_of_work.roles.add_range_async([new_role(), new_role(), new_role()])
 
         assert all(isinstance(role.Id, int) for role in roles)
-        assert await persisted.count(Role) == 5
+        assert await persisted.count(Role) == SEEDED_ROLES + 3
 
     async def test_add_range_async_is_all_or_nothing(self, unit_of_work, persisted, new_role):
         roles = [new_role(), new_role(name="Customer")]  # the second name is taken
@@ -544,7 +549,8 @@ class TestAdd:
         assert (await persisted.get(Account, account.Id)).UserId == bank.user_ids["Cy"]
 
     async def test_add_single_async_refuses_related_objects_it_would_not_save(self, unit_of_work, bank, persisted):
-        user = User(LastName="Quinn", FirstName="Eve", Email="example@example.com", RoleId=bank.role_ids["Customer"],
+        user = User(LastName="Quinn", FirstName="Eve", Email="example@example.com",
+                    UserTypeId=bank.user_type_ids["Customer"],
                     Password="hash")
         user.accounts.append(Account(AccountTypeId=bank.account_type_ids["Savings"], AccountNumber="2711111111"))
 
@@ -926,12 +932,12 @@ class TestBatches:
             assert await batched_unit_of_work.roles.delete_range_async(temporary) == 5
 
         assert await persisted.count(Role, temporary) == 0
-        assert await persisted.count(Role) == 2
+        assert await persisted.count(Role) == SEEDED_ROLES
 
     async def test_many_entities_are_inserted_updated_and_deleted_in_batches(self, batched_unit_of_work, persisted,
                                                                              new_role):
         roles = await batched_unit_of_work.roles.add_range_async([new_role() for _ in range(5)])
-        assert await persisted.count(Role) == 7
+        assert await persisted.count(Role) == SEEDED_ROLES + 5
 
         for number, role in enumerate(roles):
             role.Name = f"Renamed {number}"
@@ -939,7 +945,7 @@ class TestBatches:
         assert await persisted.count(Role, Role.Name.like("Renamed %")) == 5
 
         assert await batched_unit_of_work.roles.delete_range_async(roles) == 5
-        assert await persisted.count(Role) == 2
+        assert await persisted.count(Role) == SEEDED_ROLES
 
 
 # ---------------------------------------------------------------------------
@@ -1184,7 +1190,7 @@ class TestStagedChangesAndQueries:
     async def test_queries_do_not_see_staged_changes(self, unit_of_work, new_role):
         role = unit_of_work.roles.add_single(new_role())
 
-        assert await unit_of_work.roles.count_async() == 2
+        assert await unit_of_work.roles.count_async() == SEEDED_ROLES
         assert await unit_of_work.roles.exists_async(Role.Name == role.Name) is False
 
     async def test_queries_do_not_write_staged_updates(self, unit_of_work, bank):

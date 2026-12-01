@@ -16,20 +16,24 @@ from Models.Entities import (
     AccountType,
     Customer,
     Role,
+    RoleClaim,
     Staff,
     Transaction,
     TransactionMode,
     TransactionStatus,
     TransactionType,
     User,
+    UserClaim,
+    UserRole,
+    UserType,
 )
 from Models.Entities.column_types import uuid7
 
 AUDIT_COLUMNS = ("CreatedAt", "UpdatedAt", "CreatedBy", "UpdatedBy")
 
 # Main entities have GUID (UUIDv7, CHAR(32)) keys; lookup / selection entities have integer keys.
-GUID_KEY_ENTITIES = [User, Customer, Staff, Account, Transaction]
-INTEGER_KEY_ENTITIES = [Role, AccountType, TransactionType, TransactionMode, TransactionStatus]
+GUID_KEY_ENTITIES = [User, UserRole, UserClaim, RoleClaim, Customer, Staff, Account, Transaction]
+INTEGER_KEY_ENTITIES = [Role, UserType, AccountType, TransactionType, TransactionMode, TransactionStatus]
 ALL_ENTITIES = GUID_KEY_ENTITIES + INTEGER_KEY_ENTITIES
 
 MYSQL = mysql.dialect()
@@ -177,22 +181,29 @@ def loaded_graph(session_without_database):
     Only the columns are set; no relationship is loaded, so reading one shows what the loader strategy does.
     """
     role = Role(Id=1, Name="Customer")
+    user_type = UserType(Id=1, Name="Customer")
     account_type = AccountType(Id=1, Type="Savings")
     transaction_type, transaction_mode, transaction_status = (
         TransactionType(Id=1, Name="Deposit"), TransactionMode(Id=1, Name="Credit"),
         TransactionStatus(Id=2, Name="Completed"))
-    user = User(Id=uuid7(), LastName="Doe", FirstName="Jane", Email="example@example.com", RoleId=role.Id,
+    user = User(Id=uuid7(), LastName="Doe", FirstName="Jane", Email="example@example.com", UserTypeId=user_type.Id,
                 Password="hash", Active=True)
-    staff = Staff(Id=uuid7(), UserId=user.Id, Position="Teller")
-    customer = Customer(Id=uuid7(), UserId=user.Id, Address="1 Main Street")
+    user_role = UserRole(Id=uuid7(), UserId=user.Id, RoleId=role.Id, Active=True)
+    user_claim = UserClaim(Id=uuid7(), UserId=user.Id, ClaimType="endpoint", ClaimValue="GET /api/accounts",
+                           Active=True)
+    role_claim = RoleClaim(Id=uuid7(), RoleId=role.Id, ClaimType="endpoint", ClaimValue="GET /api/accounts",
+                           Active=True)
+    staff = Staff(Id=uuid7(), UserId=user.Id, UserTypeId=user_type.Id, Position="Teller")
+    customer = Customer(Id=uuid7(), UserId=user.Id, UserTypeId=user_type.Id, Address="1 Main Street")
     account = Account(Id=uuid7(), UserId=user.Id, AccountTypeId=account_type.Id, AccountNumber="2606387058",
                       Balance=Decimal("100.00"))
     transaction = Transaction(Id=uuid7(), AccountId=account.Id, UserId=user.Id, SenderId=None,
                               TransactionTypeId=transaction_type.Id, TransactionModeId=transaction_mode.Id,
                               TransactionStatusId=transaction_status.Id, Amount=Decimal("5.00"))
-    graph = {"role": role, "account_type": account_type, "transaction_type": transaction_type,
+    graph = {"role": role, "user_type": user_type, "account_type": account_type, "transaction_type": transaction_type,
              "transaction_mode": transaction_mode, "transaction_status": transaction_status, "user": user,
-             "staff": staff, "customer": customer, "account": account, "transaction": transaction}
+             "user_role": user_role, "user_claim": user_claim, "role_claim": role_claim, "staff": staff,
+             "customer": customer, "account": account, "transaction": transaction}
     for obj in graph.values():
         make_transient_to_detached(obj)
         session_without_database.add(obj)

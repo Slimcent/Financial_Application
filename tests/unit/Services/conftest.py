@@ -43,7 +43,9 @@ def fast_password_hashing(monkeypatch):
 @pytest.fixture(autouse=True)
 def seeded_lookups_match_the_constants(bank):
     """The services refer to lookup rows by the identifiers in AppConstants: the test database must use them too."""
-    assert bank.role_ids == {"Customer": AppConstants.CustomerRoleId, "Staff": AppConstants.StaffRoleId}
+    assert bank.role_ids == {"Customer": AppConstants.CustomerRoleId, "Staff": AppConstants.StaffRoleId,
+                             "Admin": AppConstants.AdminRoleId, "SuperAdmin": AppConstants.SuperAdminRoleId}
+    assert bank.user_type_ids == {"Customer": AppConstants.CustomerUserTypeId, "Staff": AppConstants.StaffUserTypeId}
     assert bank.account_type_ids["Savings"] == AppConstants.SavingsAccountTypeId
     assert bank.account_type_ids["Current"] == AppConstants.CurrentAccountTypeId
     assert bank.transaction_type_ids == {"Deposit": AppConstants.DepositTransactionTypeId,
@@ -191,8 +193,9 @@ def balances(persisted):
 # Mocks (no database)
 # ---------------------------------------------------------------------------
 
-REPOSITORY_NAMES = ["roles", "users", "staff", "customers", "account_types", "accounts", "transaction_types",
-                    "transaction_modes", "transaction_statuses", "transactions"]
+REPOSITORY_NAMES = ["roles", "user_types", "users", "user_roles", "user_claims", "role_claims", "staff", "customers",
+                    "account_types", "accounts", "transaction_types", "transaction_modes", "transaction_statuses",
+                    "transactions"]
 
 
 @pytest.fixture
