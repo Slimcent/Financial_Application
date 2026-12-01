@@ -138,7 +138,8 @@ class TestGetCustomerAccountsWithUserId:
 
     async def test_user_without_accounts_has_a_zero_total(self, account_service, user_service, unit_of_work):
         user_id = await user_service.create_user(unit_of_work, UserRequest(
-            last_name="Turing", first_name="Alan", email="example9@example.com", role_id=1, password="Str0ng#Pass"))
+            last_name="Turing", first_name="Alan", email="example9@example.com",
+            user_type_id=AppConstants.CustomerUserTypeId, role_id=AppConstants.CustomerRoleId, password="Str0ng#Pass"))
 
         response = await account_service.get_customer_accounts_with_user_id(unit_of_work, user_id)
 

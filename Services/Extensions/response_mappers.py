@@ -13,9 +13,12 @@ from Models.Dtos.Response.AccountTypeResponse import AccountTypeResponse
 from Models.Dtos.Response.AccountsResponse import AccountsResponse
 from Models.Dtos.Response.UserResponse import UserResponse
 from Models.Dtos.Response.transaction_response import TransactionResponse, TransactionsResponse
-from Models.Entities import Account, AccountType, Customer, Role, Staff, Transaction, User
+from Models.Entities import Account, AccountType, Customer, Staff, Transaction, User
 
 ZERO = Decimal("0.00")
+
+# Includes that load what to_user_response reads of a user: its user type and its role (through UserRoles).
+USER_INCLUDES = ("user_type", "user_role.role")
 
 # Includes that load what the transaction mappers read.
 TRANSACTION_INCLUDES = ("account.account_type", "transaction_type", "transaction_mode", "transaction_status", "sender")
@@ -48,9 +51,12 @@ def total_balance(accounts: Iterable[Account]) -> Decimal:
     return sum((account.Balance for account in accounts), ZERO)
 
 
-def to_user_response(user: User, role: Optional[Role], *, customer: Optional[Customer] = None,
-                     staff: Optional[Staff] = None, accounts: Sequence[AccountsResponse] = ()) -> UserResponse:
-    """A user, with its customer or staff record and its accounts when given."""
+def to_user_response(user: User, *, customer: Optional[Customer] = None, staff: Optional[Staff] = None,
+                     accounts: Sequence[AccountsResponse] = ()) -> UserResponse:
+    """A user loaded with USER_INCLUDES (or just created with its user type and role), with its customer or staff
+    record and its accounts when given."""
+    user_role = user.user_role
+    role = user_role.role if user_role is not None else None
     return UserResponse(
         user_id=user.Id,
         customer_id=customer.Id if customer is not None else None,
@@ -60,7 +66,9 @@ def to_user_response(user: User, role: Optional[Role], *, customer: Optional[Cus
         email=user.Email,
         address=customer.Address if customer is not None else None,
         position=staff.Position if staff is not None else None,
-        role_id=role.Id if role is not None else user.RoleId,
+        user_type_id=user.UserTypeId,
+        user_type=user.user_type.Name,
+        role_id=role.Id if role is not None else None,
         role_name=role.Name if role is not None else None,
         accounts=list(accounts),
         active=user.Active,
@@ -69,14 +77,14 @@ def to_user_response(user: User, role: Optional[Role], *, customer: Optional[Cus
 
 
 def to_staff_response(staff: Staff) -> UserResponse:
-    """A staff member loaded with the includes ``"User.Role"``."""
-    return to_user_response(staff.User, staff.User.Role, staff=staff)
+    """A staff member loaded with its user and the user's USER_INCLUDES."""
+    return to_user_response(staff.User, staff=staff)
 
 
 def to_customer_response(customer: Customer) -> UserResponse:
-    """A customer loaded with the includes ``"user.Role"`` and ``"user.accounts.account_type"``."""
+    """A customer loaded with its user, the user's USER_INCLUDES and ``"user.accounts.account_type"``."""
     user = customer.user
-    return to_user_response(user, user.Role, customer=customer, accounts=to_accounts_responses(user.accounts))
+    return to_user_response(user, customer=customer, accounts=to_accounts_responses(user.accounts))
 
 
 def to_account_response(user: User, accounts: Sequence[Account], *, customer: Optional[Customer] = None,

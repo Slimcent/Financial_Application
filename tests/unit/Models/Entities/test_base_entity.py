@@ -35,7 +35,11 @@ AUDIT_COLUMN_DEFINITIONS = {
 
 # (object in loaded_graph, many-to-one relationship, object it must resolve to)
 MANY_TO_ONE_IN_SESSION = [
-    ("user", "Role", "role"),
+    ("user", "user_type", "user_type"),
+    ("user_role", "user", "user"),
+    ("user_role", "role", "role"),
+    ("user_claim", "user", "user"),
+    ("role_claim", "role", "role"),
     ("staff", "User", "user"),
     ("customer", "user", "user"),
     ("account", "user", "user"),
@@ -49,7 +53,11 @@ MANY_TO_ONE_IN_SESSION = [
 
 # relationships that can only be loaded with SQL (collections and the reverse side of one-to-ones)
 NEEDS_SQL = [
-    ("role", "Users"),
+    ("role", "user_roles"),
+    ("role", "claims"),
+    ("user_type", "users"),
+    ("user", "user_role"),
+    ("user", "claims"),
     ("account_type", "accounts"),
     ("user", "Staff"),
     ("user", "customer"),

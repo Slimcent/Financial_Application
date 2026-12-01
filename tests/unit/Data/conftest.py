@@ -23,14 +23,18 @@ from sqlalchemy.pool import AsyncAdaptedQueuePool, StaticPool
 
 from Data.Implementations.unit_of_work import UnitOfWork
 from Models.Entities import (Account, AccountType, Base, Customer, Role, Staff, Transaction, TransactionMode,
-                             TransactionStatus, TransactionType, User)
+                             TransactionStatus, TransactionType, User, UserRole, UserType)
+
+# The roles and user types, created in this order: their identifiers are those of AppConstants.
+ROLES = ["Customer", "Staff", "Admin", "SuperAdmin"]
+USER_TYPES = ["Customer", "Staff"]
 
 USERS = {
-    # first name: (last name, role)
-    "Ada": ("Lovelace", "Customer"),
-    "Ben": ("Okafor", "Customer"),
-    "Cy": ("Young", "Customer"),
-    "Dee": ("Mensah", "Staff"),
+    # first name: (last name, user type, role); a customer has a customer record, a staff member a staff record
+    "Ada": ("Lovelace", "Customer", "Customer"),
+    "Ben": ("Okafor", "Customer", "Customer"),
+    "Cy": ("Young", "Customer", "Customer"),
+    "Dee": ("Mensah", "Staff", "Staff"),
 }
 
 # (account number, owner, account type, balance). Created in this order, so the (time-ordered) primary keys
@@ -69,11 +73,13 @@ class Bank:
     """Identifiers of the rows the `bank` fixture commits before each test."""
 
     role_ids: dict[str, int]
+    user_type_ids: dict[str, int]
     account_type_ids: dict[str, int]
     transaction_type_ids: dict[str, int]
     transaction_mode_ids: dict[str, int]
     transaction_status_ids: dict[str, int]
     user_ids: dict[str, uuid.UUID]
+    user_role_ids: dict[str, uuid.UUID]  # each user's UserRoles row, by first name
     accounts: dict[str, SeededAccount]   # by account number
     transaction_ids: list[uuid.UUID]
 
@@ -183,22 +189,25 @@ def bank(seeded_template):
 
 def _seed(seed_engine):
     with Session(seed_engine, expire_on_commit=False) as session:
-        roles = {name: Role(Name=name) for name in ("Customer", "Staff")}
+        roles = {name: Role(Name=name) for name in ROLES}
+        user_types = {name: UserType(Name=name) for name in USER_TYPES}
         account_types = {name: AccountType(Type=name) for name in ("Savings", "Current", "Retirement")}
         transaction_types = {name: TransactionType(Name=name) for name in ("Deposit", "Transfer")}
         transaction_modes = {name: TransactionMode(Name=name) for name in ("Credit", "Debit")}
         transaction_statuses = {name: TransactionStatus(Name=name) for name in ("Pending", "Completed")}
-        session.add_all([*roles.values(), *account_types.values(), *transaction_types.values(),
+        session.add_all([*roles.values(), *user_types.values(), *account_types.values(), *transaction_types.values(),
                          *transaction_modes.values(), *transaction_statuses.values()])
         session.flush()
 
-        users = {}
-        for email_number, (first_name, (last_name, role)) in enumerate(USERS.items(), start=1):
+        users, user_roles = {}, {}
+        for email_number, (first_name, (last_name, user_type, role)) in enumerate(USERS.items(), start=1):
             users[first_name] = User(LastName=last_name, FirstName=first_name, Email=f"example{email_number}@example.com",
-                                     RoleId=roles[role].Id, Password="hash")
+                                     UserTypeId=user_types[user_type].Id, Password="hash")
             session.add(users[first_name])
             session.flush()
-            if role == "Customer":
+            user_roles[first_name] = UserRole(UserId=users[first_name].Id, RoleId=roles[role].Id)
+            session.add(user_roles[first_name])
+            if user_type == "Customer":
                 session.add(Customer(UserId=users[first_name].Id, Address=f"{first_name} Street"))
             else:
                 session.add(Staff(UserId=users[first_name].Id, Position="Teller"))
@@ -224,11 +233,13 @@ def _seed(seed_engine):
 
     return Bank(
         role_ids={name: role.Id for name, role in roles.items()},
+        user_type_ids={name: user_type.Id for name, user_type in user_types.items()},
         account_type_ids={name: account_type.Id for name, account_type in account_types.items()},
         transaction_type_ids={name: item.Id for name, item in transaction_types.items()},
         transaction_mode_ids={name: item.Id for name, item in transaction_modes.items()},
         transaction_status_ids={name: item.Id for name, item in transaction_statuses.items()},
         user_ids={name: user.Id for name, user in users.items()},
+        user_role_ids={name: user_role.Id for name, user_role in user_roles.items()},
         accounts={number: SeededAccount(id=account.Id, number=number, owner=owner, account_type=account_type,
                                         balance=Decimal(balance))
                   for (number, owner, account_type, balance), account in zip(ACCOUNTS, accounts.values())},

@@ -14,8 +14,9 @@ from sqlalchemy.exc import IntegrityError
 
 from Data.Implementations.unit_of_work import UnitOfWork
 from Data.Interfaces.i_unit_of_work import SaveChangesResult
-from Models.Entities import (Account, AccountType, Customer, Role, Staff, Transaction, TransactionMode,
-                             TransactionStatus, TransactionType, User)
+from Models.Entities import (Account, AccountType, Customer, Role, RoleClaim, Staff, Transaction, TransactionMode,
+                             TransactionStatus, TransactionType, User, UserClaim, UserRole, UserType)
+from tests.unit.Data.conftest import ROLES
 
 # SQLAlchemy warnings point at ORM misuse (e.g. an object that will not be saved), so they fail the tests; only
 # SQLite's note that it stores DECIMAL as a floating point number is expected.
@@ -24,7 +25,8 @@ pytestmark = [pytest.mark.asyncio,
               pytest.mark.filterwarnings("ignore:Dialect sqlite\\+aiosqlite does \\*not\\* support Decimal")]
 
 REPOSITORY_MODELS = [
-    ("roles", Role), ("users", User), ("staff", Staff), ("customers", Customer), ("account_types", AccountType),
+    ("roles", Role), ("user_types", UserType), ("users", User), ("user_roles", UserRole), ("user_claims", UserClaim),
+    ("role_claims", RoleClaim), ("staff", Staff), ("customers", Customer), ("account_types", AccountType),
     ("accounts", Account), ("transaction_types", TransactionType), ("transaction_modes", TransactionMode),
     ("transaction_statuses", TransactionStatus), ("transactions", Transaction),
 ]
@@ -367,7 +369,7 @@ class TestRollback:
         role = unit_of_work.roles.add_single(new_role())
         await unit_of_work.save_changes_async()
 
-        assert await persisted.count(Role) == 3
+        assert await persisted.count(Role) == len(ROLES) + 1
         assert await persisted.count(Role, Role.Name == role.Name) == 1
 
 

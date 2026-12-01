@@ -3,19 +3,25 @@
 The migrations are rendered offline as MySQL SQL (Alembic "as_sql" mode into a buffer) and compared with the
 DDL that Base.metadata produces for MySQL. No database is contacted and env.py is not used.
 
-The initial migration creates every table. Later revisions change the schema step by step, so the schema a new
-database has after `alembic upgrade head` (the initial migration and every later revision) must be exactly the
-schema the entities define.
+The initial migration creates the tables of the initial schema. Later revisions change the schema step by step, so
+the schema a new database has after `alembic upgrade head` (the initial migration and every later revision) must be
+exactly the schema the entities define.
 """
 import ast
 
 import pytest
 
-from Models.Entities import Base
 from tests.unit.Data.Migrations.migration_sql import (CREATE_TABLE, DROP_TABLE, MIGRATIONS_DIR, REFERENCES,
                                                       TABLE_NAMES, apply_to_schema)
 
 REVISION = "79366144bc84"
+
+# The tables of the initial schema (revision faf8d4a5ab24 adds UserTypes, UserRoles, UserClaims and RoleClaims).
+INITIAL_TABLE_NAMES = ["AccountTypes", "Roles", "TransactionModes", "TransactionStatuses", "TransactionTypes", "Users",
+                       "Accounts", "Customers", "Staff", "Transactions"]
+# Initial tables whose indexes a later revision changes (faf8d4a5ab24: Users.RoleId -> Users.UserTypeId, and the
+# (UserId, UserTypeId) indexes of Staff and Customers); their final indexes are checked against the head schema.
+INDEXES_CHANGED_LATER = {"Users", "Staff", "Customers"}
 
 
 @pytest.fixture(scope="module")
@@ -63,11 +69,15 @@ def test_env_targets_the_entity_metadata():
 
 
 # ---------------------------------------------------------------------------
-# upgrade(): the initial migration creates every table; with the later revisions, exactly the entity schema
+# upgrade(): the initial migration creates the initial tables; with the later revisions, exactly the entity schema
 # ---------------------------------------------------------------------------
 
-def test_upgrade_creates_every_entity_table(migration_schema):
-    assert sorted(migration_schema) == sorted(TABLE_NAMES)
+def test_upgrade_creates_every_table_of_the_initial_schema(migration_schema):
+    assert sorted(migration_schema) == sorted(INITIAL_TABLE_NAMES)
+
+
+def test_upgrade_to_the_head_creates_every_entity_table(head_schema):
+    assert sorted(head_schema) == sorted(TABLE_NAMES)
 
 
 @pytest.mark.parametrize("table_name", TABLE_NAMES)
@@ -87,11 +97,15 @@ def test_updated_at_trigger_matches_the_entity(head_schema, entity_schema, table
     assert len(head_schema[table_name]["triggers"]) == 1
 
 
-@pytest.mark.parametrize("table_name", TABLE_NAMES)
-def test_initial_migration_creates_every_index_and_trigger(migration_schema, entity_schema, table_name):
-    # Later revisions have not added or removed indexes or triggers: the initial migration creates all of them.
-    assert migration_schema[table_name]["indexes"] == entity_schema[table_name]["indexes"]
+@pytest.mark.parametrize("table_name", INITIAL_TABLE_NAMES)
+def test_initial_migration_creates_the_trigger_of_every_table(migration_schema, entity_schema, table_name):
     assert migration_schema[table_name]["triggers"] == entity_schema[table_name]["triggers"]
+
+
+@pytest.mark.parametrize("table_name", [name for name in INITIAL_TABLE_NAMES if name not in INDEXES_CHANGED_LATER])
+def test_initial_migration_creates_every_index_of_the_tables_later_revisions_leave_alone(migration_schema,
+                                                                                       entity_schema, table_name):
+    assert migration_schema[table_name]["indexes"] == entity_schema[table_name]["indexes"]
 
 
 def test_upgrade_creates_referenced_tables_first(offline_sql):
@@ -110,11 +124,15 @@ def test_downgrade_only_drops_tables(offline_sql):
     statements = offline_sql("downgrade")
 
     assert all(DROP_TABLE.match(statement) for statement in statements)
-    assert sorted(DROP_TABLE.match(statement).group(1) for statement in statements) == sorted(TABLE_NAMES)
+    assert sorted(DROP_TABLE.match(statement).group(1) for statement in statements) == sorted(INITIAL_TABLE_NAMES)
 
 
 def test_downgrade_drops_referencing_tables_first(offline_sql):
+    # The references of the initial schema, as its CREATE TABLE statements declare them.
+    references = {match.group(1): set(REFERENCES.findall(statement)) - {match.group(1)}
+                  for statement in offline_sql("upgrade") if (match := CREATE_TABLE.match(statement))}
     dropped = [DROP_TABLE.match(statement).group(1) for statement in offline_sql("downgrade")]
-    for table in Base.metadata.sorted_tables:
-        for foreign_key in table.foreign_key_constraints:
-            assert dropped.index(table.name) < dropped.index(foreign_key.referred_table.name)
+
+    for table_name, referenced in references.items():
+        for referenced_name in referenced:
+            assert dropped.index(table_name) < dropped.index(referenced_name)

@@ -11,14 +11,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from Models.Entities import Account, AccountType, Customer, Role, Staff, Transaction, TransactionMode
-from Models.Entities import TransactionStatus, TransactionType, User
+from Models.Entities import Account, AccountType, Customer, Role, RoleClaim, Staff, Transaction, TransactionMode
+from Models.Entities import TransactionStatus, TransactionType, User, UserClaim, UserRole, UserType
 
 USER_ID = uuid.UUID("3f2b8c9e-6d4a-4e1f-9b7c-2a5d8e0f1c34")
 CUSTOMER_ID = uuid.UUID("5a1c9e7b-2d4f-4b8a-9c6e-0d3f1a2b4c6e")
 STAFF_ID = uuid.UUID("9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a")
 ACCOUNT_ID = uuid.UUID("b7e4d1a2-9c3f-4a6b-8e5d-1f0c2b3a4d5e")
 SENDER_ID = uuid.UUID("0c1d2e3f-4a5b-4c6d-9e7f-8a9b0c1d2e3f")
+USER_ROLE_ID = uuid.UUID("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d")
+CLAIM_ID = uuid.UUID("6f5e4d3c-2b1a-4f9e-8d7c-6b5a4f3e2d1c")
 CREATED_AT = datetime(2026, 11, 15, 9, 30, tzinfo=timezone.utc)
 TRANSACTION_DATE = datetime(2026, 11, 15, 10, 45, 12, 123456, tzinfo=timezone.utc)
 
@@ -44,6 +46,28 @@ def role_response_payload():
 
 
 @pytest.fixture
+def user_type_response_payload():
+    return {"user_type_id": 1, "name": "Customer", "active": True}
+
+
+@pytest.fixture
+def user_role_response_payload():
+    return {"user_role_id": USER_ROLE_ID, "user_id": USER_ID, "role_id": 3, "role_name": "Admin", "active": True}
+
+
+@pytest.fixture
+def user_claim_response_payload():
+    return {"claim_id": CLAIM_ID, "user_id": USER_ID, "claim_type": "endpoint", "claim_value": "GET /api/accounts",
+            "active": True}
+
+
+@pytest.fixture
+def role_claim_response_payload():
+    return {"claim_id": CLAIM_ID, "role_id": 3, "claim_type": "endpoint", "claim_value": "DELETE /api/users",
+            "active": True}
+
+
+@pytest.fixture
 def login_response_payload():
     return {"user_id": USER_ID, "last_name": "Lovelace", "first_name": "Ada", "email": "example1@example.com",
             "role_id": 1, "role_name": "Customer", "account_type_id": 1, "account_type": "Savings",
@@ -54,8 +78,8 @@ def login_response_payload():
 def user_response_payload(accounts_response_payload):
     return {"user_id": USER_ID, "customer_id": CUSTOMER_ID, "staff_id": None, "last_name": "Lovelace",
             "first_name": "Ada", "email": "example1@example.com", "address": "1 Main Street", "position": None,
-            "role_id": 1, "role_name": "Customer", "accounts": [accounts_response_payload], "active": True,
-            "created_at": CREATED_AT}
+            "user_type_id": 1, "user_type": "Customer", "role_id": 1, "role_name": "Customer",
+            "accounts": [accounts_response_payload], "active": True, "created_at": CREATED_AT}
 
 
 @pytest.fixture
@@ -195,21 +219,31 @@ def valid_money(request):
 
 @pytest.fixture
 def entity_graph():
-    """A customer (Ada, two accounts, one incoming transfer from Ben) and a staff member (Dee), with every
-    relationship the response mappers read set on the objects."""
+    """A customer (Ada, two accounts, one incoming transfer from Ben) and a staff member (Dee, an admin), with every
+    relationship the response mappers read set on the objects. Ben has a user type but no role (no UserRoles row).
+    Also a claim given to Ada and a claim of the admin role."""
     customer_role = Role(Id=1, Name="Customer")
     staff_role = Role(Id=2, Name="Staff")
+    admin_role = Role(Id=3, Name="Admin")
+    customer_type = UserType(Id=1, Name="Customer", Active=True)
+    staff_type = UserType(Id=2, Name="Staff", Active=True)
     savings = AccountType(Id=1, Type="Savings")
     current = AccountType(Id=2, Type="Current")
 
-    ada = User(Id=USER_ID, LastName="Lovelace", FirstName="Ada", Email="example1@example.com", RoleId=1,
+    ada = User(Id=USER_ID, LastName="Lovelace", FirstName="Ada", Email="example1@example.com", UserTypeId=1,
                Password="hash", Active=True, CreatedAt=CREATED_AT)
-    ada.Role = customer_role
-    customer = Customer(Id=CUSTOMER_ID, UserId=USER_ID, Address="1 Main Street")
+    ada.user_type = customer_type
+    ada_role = UserRole(Id=USER_ROLE_ID, UserId=USER_ID, RoleId=1, Active=True)
+    ada_role.user, ada_role.role = ada, customer_role
+    customer = Customer(Id=CUSTOMER_ID, UserId=USER_ID, UserTypeId=1, Address="1 Main Street")
     customer.user = ada
+    ada_claim = UserClaim(Id=CLAIM_ID, UserId=USER_ID, ClaimType="endpoint", ClaimValue="GET /api/accounts",
+                          Active=True)
+    ada_claim.user = ada
 
-    ben = User(Id=SENDER_ID, LastName="Okafor", FirstName="Ben", Email="example2@example.com", RoleId=1,
+    ben = User(Id=SENDER_ID, LastName="Okafor", FirstName="Ben", Email="example2@example.com", UserTypeId=1,
                Password="hash", Active=True, CreatedAt=CREATED_AT)
+    ben.user_type = customer_type
 
     current_account = Account(Id=uuid.UUID(int=2), UserId=USER_ID, AccountTypeId=2, AccountNumber="2600000002",
                               Balance=Decimal("50.00"), Active=True)
@@ -230,12 +264,19 @@ def entity_graph():
     transaction.transaction_mode = TransactionMode(Id=1, Name="Credit")
     transaction.transaction_status = TransactionStatus(Id=2, Name="Completed")
 
-    dee = User(Id=uuid.UUID(int=4), LastName="Mensah", FirstName="Dee", Email="example4@example.com", RoleId=2,
+    dee = User(Id=uuid.UUID(int=4), LastName="Mensah", FirstName="Dee", Email="example4@example.com", UserTypeId=2,
                Password="hash", Active=False, CreatedAt=CREATED_AT)
-    dee.Role = staff_role
-    staff = Staff(Id=STAFF_ID, UserId=dee.Id, Position="Teller")
+    dee.user_type = staff_type
+    dee_role = UserRole(Id=uuid.UUID(int=5), UserId=dee.Id, RoleId=3, Active=True)
+    dee_role.user, dee_role.role = dee, admin_role
+    staff = Staff(Id=STAFF_ID, UserId=dee.Id, UserTypeId=2, Position="Teller")
     staff.User = dee
+    admin_claim = RoleClaim(Id=uuid.UUID(int=6), RoleId=3, ClaimType="endpoint", ClaimValue="DELETE /api/users",
+                            Active=True)
+    admin_claim.role = admin_role
 
-    return SimpleNamespace(customer_role=customer_role, staff_role=staff_role, savings=savings, current=current,
-                           ada=ada, customer=customer, ben=ben, savings_account=savings_account,
-                           current_account=current_account, transaction=transaction, dee=dee, staff=staff)
+    return SimpleNamespace(customer_role=customer_role, staff_role=staff_role, admin_role=admin_role,
+                           customer_type=customer_type, staff_type=staff_type, savings=savings, current=current,
+                           ada=ada, ada_role=ada_role, ada_claim=ada_claim, customer=customer, ben=ben,
+                           savings_account=savings_account, current_account=current_account, transaction=transaction,
+                           dee=dee, dee_role=dee_role, staff=staff, admin_claim=admin_claim)

@@ -6,7 +6,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from Models.Entities.base_entity import LAZY, BaseEntity
 
 if TYPE_CHECKING:
-    from Models.Entities.user import User
+    from Models.Entities.role_claim import RoleClaim
+    from Models.Entities.user_role import UserRole
 
 
 class Role(BaseEntity):
@@ -15,5 +16,6 @@ class Role(BaseEntity):
     Id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     Name: Mapped[str] = mapped_column(String(100), unique=True)
 
-    # A role in use cannot be deleted (Users.RoleId is ON DELETE RESTRICT).
-    Users: Mapped[list["User"]] = relationship(back_populates="Role", lazy=LAZY, passive_deletes="all")
+    # A role in use cannot be deleted (UserRoles.RoleId and RoleClaims.RoleId are ON DELETE RESTRICT).
+    user_roles: Mapped[list["UserRole"]] = relationship(back_populates="role", lazy=LAZY, passive_deletes="all")
+    claims: Mapped[list["RoleClaim"]] = relationship(back_populates="role", lazy=LAZY, passive_deletes="all")

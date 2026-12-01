@@ -24,7 +24,9 @@ class StaffApplication:
         await self.get_staff_details(SAMPLE_USER_ID)
         # await self.delete_staff(SAMPLE_USER_ID)
 
-    async def create_staff(self, last_name: str, first_name: str, email: str, position: str, password: str):
+    async def create_staff(self, last_name: str, first_name: str, email: str, position: str, password: str,
+                           user_type_id: int, role_id: int):
+        """``user_type_id`` is the staff user type, ``role_id`` the staff, admin or super admin role (AppConstants)."""
         logger.info(f"Attempting to create new staff: {last_name} {first_name}, Email: {email}, Position: {position}")
 
         staff_request = StaffCreateRequest(
@@ -32,6 +34,8 @@ class StaffApplication:
             first_name=first_name,
             email=email,
             position=position,
+            user_type_id=user_type_id,
+            role_id=role_id,
             password=password
         )
 
@@ -45,7 +49,7 @@ class StaffApplication:
         logger.info(
             f"Successfully added staff - Id: {new_staff.user_id}, Staff Id: {new_staff.staff_id}, "
             f"Name: {new_staff.last_name} {new_staff.first_name}, Email: {new_staff.email}, "
-            f"Position: {new_staff.position}")
+            f"Position: {new_staff.position}, User Type: {new_staff.user_type}, Role: {new_staff.role_name}")
         return new_staff
 
     async def get_all_staff(self):
@@ -63,6 +67,7 @@ class StaffApplication:
                 f"Staff Id: {user_response.staff_id}, "
                 f"Name: {user_response.first_name} {user_response.last_name}, "
                 f"Email: {user_response.email}, Position: {user_response.position}, "
+                f"User Type: {user_response.user_type}, "
                 f"Role Id: {user_response.role_id}, "
                 f"Role: {user_response.role_name}, "
                 f"Active: {user_response.active}, "
@@ -122,6 +127,7 @@ class StaffApplication:
             f"Staff Id: {staff.staff_id}\n"
             f"Email: {staff.email}\n"
             f"Position: {staff.position}\n"
+            f"User Type: {staff.user_type} (User Type Id: {staff.user_type_id})\n"
             f"Role: {staff.role_name} (Role Id: {staff.role_id})\n"
             f"Active: {staff.active}\n"
             f"Created At: {staff.created_at}"

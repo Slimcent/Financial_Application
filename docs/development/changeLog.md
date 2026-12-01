@@ -1,5 +1,26 @@
 # Change Log
 
+## 2026-11-28
+
+Details: [004 — Unit of Work Transactions](004-unit-of-work-transactions.md), [005 — User Types, Roles and Claims](005-user-types-roles-and-claims.md).
+
+### Added
+
+- Transactions in the unit of work: `begin_transaction_async()`, `commit_transaction_async()` and `rollback_transaction_async()`, for changes to two or more tables saved together.
+- Tables `UserTypes`, `UserRoles`, `UserClaims` and `RoleClaims` (entities, unit of work repositories, revision `faf8d4a5ab24`).
+- `Users.UserTypeId`, `Staff.UserTypeId` and `Customers.UserTypeId`: every user belongs to one user type; staff and customer records belong to users of their user type.
+- Seeding of the user types (Customer, Staff) and of the Admin and SuperAdmin roles; `AppConstants` user type and role identifiers and the roles of each user type.
+- `user_type_id` and `role_id` in `UserRequest`, `StaffCreateRequest` and `CustomerRequest`; `user_type_id` and `user_type` in `UserResponse`.
+- Requests `UserTypeRequest`, `UserRoleRequest`, `UserClaimRequest`, `RoleClaimRequest` and responses `UserTypeResponse`, `UserRoleResponse`, `UserClaimResponse`, `RoleClaimResponse`.
+- `IUserService.change_user_role()` and `IUserService.stage_user_deletion()`; deleting a user, staff member or customer deletes the user's role and claims.
+- Tests for transactions, the new tables and their migration, the requests and responses, and the user, staff and customer services.
+
+### Removed
+
+- `Users.RoleId` (with its index and foreign key) and the `User.Role` / `Role.Users` relationships.
+- The "also a staff member" / "also a customer" delete checks of the customer and staff services.
+- `Data/SqlQueries/user_sql_queries.py`, `staff_sql_queries.py`, `customer_sql_queries.py` and `Data/Implementations/account_repository.py` (raw SQL that read `Users.RoleId`).
+
 ## 2026-11-15
 
 Details: [003 — Service Layer](003-service-layer.md).
