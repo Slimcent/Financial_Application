@@ -180,15 +180,15 @@ def loaded_graph(session_without_database):
 
     Only the columns are set; no relationship is loaded, so reading one shows what the loader strategy does.
     """
-    role = Role(Id=1, Name="Customer")
-    user_type = UserType(Id=1, Name="Customer")
-    account_type = AccountType(Id=1, Type="Savings")
+    role = Role(Id=1, Code="CUSTOMER", Name="Customer", UserTypeId=1, Active=True)
+    user_type = UserType(Id=1, Code="CUSTOMER", Name="Customer")
+    account_type = AccountType(Id=1, Code="SAVINGS", Type="Savings")
     transaction_type, transaction_mode, transaction_status = (
-        TransactionType(Id=1, Name="Deposit"), TransactionMode(Id=1, Name="Credit"),
-        TransactionStatus(Id=2, Name="Completed"))
+        TransactionType(Id=1, Code="DEPOSIT", Name="Deposit"), TransactionMode(Id=1, Code="CREDIT", Name="Credit"),
+        TransactionStatus(Id=2, Code="COMPLETED", Name="Completed"))
     user = User(Id=uuid7(), LastName="Doe", FirstName="Jane", Email="example@example.com", UserTypeId=user_type.Id,
                 Password="hash", Active=True)
-    user_role = UserRole(Id=uuid7(), UserId=user.Id, RoleId=role.Id, Active=True)
+    user_role = UserRole(Id=uuid7(), UserId=user.Id, RoleId=role.Id, UserTypeId=user_type.Id, Active=True)
     user_claim = UserClaim(Id=uuid7(), UserId=user.Id, ClaimType="endpoint", ClaimValue="GET /api/accounts",
                            Active=True)
     role_claim = RoleClaim(Id=uuid7(), RoleId=role.Id, ClaimType="endpoint", ClaimValue="GET /api/accounts",

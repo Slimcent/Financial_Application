@@ -21,7 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from Data.Implementations.unit_of_work import UnitOfWork
 from Data.Interfaces.i_unit_of_work import SaveChangesResult
 from Models.Entities import Account, AccountType, Customer, Role, Transaction, User, UserRole
-from tests.unit.Data.conftest import ROLES
+from tests.unit.Data.conftest import ROLES, make_role
 
 # SQLAlchemy warnings point at ORM misuse (e.g. an object that will not be saved), so they fail the tests; only
 # SQLite's note that it stores DECIMAL as a floating point number is expected.
@@ -35,9 +35,9 @@ TRANSFER_REFERENCE = uuid.UUID("01900000-0000-7000-8000-000000000001")
 # Operations that fail inside a transaction: the database refuses them.
 FAILING_OPERATIONS = [
     pytest.param(lambda unit_of_work, bank: _save_duplicate_role(unit_of_work), id="save_changes_async"),
-    pytest.param(lambda unit_of_work, bank: unit_of_work.roles.add_single_async(Role(Name="Customer")),
+    pytest.param(lambda unit_of_work, bank: unit_of_work.roles.add_single_async(make_role("Customer")),
                  id="add_single_async"),
-    pytest.param(lambda unit_of_work, bank: unit_of_work.roles.save_async(Role(Name="Staff")), id="save_async"),
+    pytest.param(lambda unit_of_work, bank: unit_of_work.roles.save_async(make_role("Staff")), id="save_async"),
     pytest.param(lambda unit_of_work, bank: unit_of_work.accounts.update_range_async(
         Account.Id == bank.account_id("2600000005"), values={"Balance": Decimal("-1.00")}),
         id="update_range_async"),  # CHECK Balance >= 0
@@ -47,7 +47,7 @@ FAILING_OPERATIONS = [
 
 
 async def _save_duplicate_role(unit_of_work):
-    unit_of_work.roles.add_single(Role(Name="Customer"))  # the name is taken
+    unit_of_work.roles.add_single(make_role("Customer"))  # the name is taken
     await unit_of_work.save_changes_async()
 
 
@@ -127,7 +127,7 @@ class TestBeginTransaction:
             await unit_of_work.begin_transaction_async()
             unit_of_work.accounts.update_single(account, {"Balance": account.Balance + 5})
             await unit_of_work.save_changes_async()
-            await unit_of_work.roles.add_single_async(Role(Name="Auditor"))
+            await unit_of_work.roles.add_single_async(make_role("Auditor"))
 
             # the read's connection (and its row lock) is the transaction's: nothing was committed or rolled back
             assert (await session.connection()).sync_connection is connection
@@ -191,7 +191,7 @@ class TestBeginTransaction:
         assert await persisted.count(Role, Role.Name == undone.Name) == 0
 
     async def test_transaction_can_begin_after_a_failed_save(self, unit_of_work, persisted, new_role):
-        unit_of_work.roles.add_single(Role(Name="Customer"))
+        unit_of_work.roles.add_single(make_role("Customer"))
         with pytest.raises(IntegrityError):
             await unit_of_work.save_changes_async()
 
@@ -407,7 +407,7 @@ class TestRollbackTransaction:
     async def test_entity_saved_over_an_existing_row_stays_an_existing_row(self, unit_of_work, bank, persisted):
         account_type_id = bank.account_type_ids["Current"]
         await unit_of_work.begin_transaction_async()
-        entity = await unit_of_work.account_types.save_async(AccountType(Id=account_type_id, Type="Checking"))
+        entity = await unit_of_work.account_types.save_async(AccountType(Id=account_type_id, Code="CHECKING", Type="Checking"))
 
         await unit_of_work.rollback_transaction_async()
 
@@ -592,7 +592,7 @@ class TestFailedCommit:
             self, unit_of_work, bank, persisted, new_role):
         await unit_of_work.begin_transaction_async()
         await _write_to_several_tables(unit_of_work, bank, new_role)
-        unit_of_work.roles.add_single(Role(Name="Customer"))  # the name is taken
+        unit_of_work.roles.add_single(make_role("Customer"))  # the name is taken
 
         with pytest.raises(IntegrityError):
             await unit_of_work.commit_transaction_async()
@@ -621,7 +621,7 @@ class TestFailedCommit:
     async def test_failed_commit_ends_the_transaction_and_the_unit_of_work_stays_usable(self, unit_of_work, bank,
                                                                                        persisted, new_role):
         await unit_of_work.begin_transaction_async()
-        unit_of_work.roles.add_single(Role(Name="Customer"))
+        unit_of_work.roles.add_single(make_role("Customer"))
         with pytest.raises(IntegrityError):
             await unit_of_work.commit_transaction_async()
 
@@ -676,7 +676,7 @@ class TestUnfinishedTransaction:
             await unit_of_work.begin_transaction_async()
             await _write_to_several_tables(unit_of_work, bank, new_role)
             with pytest.raises(IntegrityError):
-                await unit_of_work.roles.add_single_async(Role(Name="Customer"))
+                await unit_of_work.roles.add_single_async(make_role("Customer"))
             await unit_of_work.roles.add_single_async(new_role())
 
         assert "commit" not in recording_factory.sessions[0].calls
@@ -729,7 +729,8 @@ NEW_ACCOUNT_NUMBER = "2700000001"
 async def _add_customer(unit_of_work, bank):
     user = await unit_of_work.users.add_single_async(User(LastName="Okoro", FirstName="Eve", Email=NEW_EMAIL,
                                                           UserTypeId=bank.user_type_ids["Customer"], Password="hash"))
-    unit_of_work.user_roles.add_single(UserRole(UserId=user.Id, RoleId=bank.role_ids["Customer"]))
+    unit_of_work.user_roles.add_single(UserRole(UserId=user.Id, RoleId=bank.role_ids["Customer"],
+                                                UserTypeId=bank.user_type_ids["Customer"]))
     unit_of_work.customers.add_single(Customer(UserId=user.Id, Address="Eve Street"))
     await unit_of_work.save_changes_async()
     unit_of_work.accounts.add_single(Account(UserId=user.Id, AccountTypeId=bank.account_type_ids["Savings"],
@@ -888,7 +889,7 @@ class TestAtomicityAcrossTables:
         await unit_of_work.begin_transaction_async()
         await change.make(unit_of_work, bank)
         with pytest.raises(IntegrityError):
-            await unit_of_work.roles.add_single_async(Role(Name="Customer"))
+            await unit_of_work.roles.add_single_async(make_role("Customer"))
 
         with pytest.raises(RuntimeError, match="rolled back inside"):
             await unit_of_work.commit_transaction_async()
@@ -994,7 +995,7 @@ class TestSavingWithoutTransaction:
                                                                                new_role):
         async with UnitOfWork(recording_factory) as unit_of_work:
             committed = await unit_of_work.roles.add_single_async(new_role())
-            unit_of_work.roles.add_single(Role(Name="Customer"))
+            unit_of_work.roles.add_single(make_role("Customer"))
             with pytest.raises(IntegrityError):
                 await unit_of_work.save_changes_async()
 

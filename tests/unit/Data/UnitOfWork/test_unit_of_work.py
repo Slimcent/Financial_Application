@@ -16,7 +16,7 @@ from Data.Implementations.unit_of_work import UnitOfWork
 from Data.Interfaces.i_unit_of_work import SaveChangesResult
 from Models.Entities import (Account, AccountType, Customer, Role, RoleClaim, Staff, Transaction, TransactionMode,
                              TransactionStatus, TransactionType, User, UserClaim, UserRole, UserType)
-from tests.unit.Data.conftest import ROLES
+from tests.unit.Data.conftest import ROLES, make_role
 
 # SQLAlchemy warnings point at ORM misuse (e.g. an object that will not be saved), so they fail the tests; only
 # SQLite's note that it stores DECIMAL as a floating point number is expected.
@@ -283,7 +283,7 @@ class TestSaveChanges:
                              ids=["add-then-delete", "delete-then-add"])
     async def test_staged_adds_and_deletes_are_applied_in_call_order(self, unit_of_work, persisted, add_first,
                                                                      expected_count):
-        steps = [lambda: unit_of_work.roles.add_single(Role(Name="Temporary")),
+        steps = [lambda: unit_of_work.roles.add_single(make_role("Temporary")),
                  lambda: unit_of_work.roles.delete_range(Role.Name == "Temporary")]
 
         for step in (steps if add_first else reversed(steps)):
@@ -309,7 +309,7 @@ class TestSaveChanges:
             account = await unit_of_work.accounts.get_by_id_async(bank.account_id("2600000001"), includes=["user"])
             unit_of_work.accounts.update_single(account, {"Balance": Decimal("1.00")})
             role = unit_of_work.roles.add_single(new_role())
-            unit_of_work.roles.add_single(Role(Name="Customer"))  # the name is taken: the save fails
+            unit_of_work.roles.add_single(make_role("Customer"))  # the name is taken: the save fails
 
             with pytest.raises(IntegrityError):
                 await unit_of_work.save_changes_async()
@@ -325,7 +325,7 @@ class TestSaveChanges:
         assert await persisted.count(Role, Role.Name == role.Name) == 0
 
     async def test_unit_of_work_is_usable_after_a_failed_save(self, unit_of_work, persisted, new_role):
-        unit_of_work.roles.add_single(Role(Name="Customer"))
+        unit_of_work.roles.add_single(make_role("Customer"))
         with pytest.raises(IntegrityError):
             await unit_of_work.save_changes_async()
 
@@ -399,7 +399,7 @@ class TestAsyncOperationsWithStagedChanges:
         assert await persisted.get(Account, bank.account_id("2600000004")) is None
 
     @pytest.mark.parametrize("failing_operation", [
-        pytest.param(lambda unit_of_work: unit_of_work.roles.add_single_async(Role(Name="Customer")),
+        pytest.param(lambda unit_of_work: unit_of_work.roles.add_single_async(make_role("Customer")),
                      id="add_single_async"),
         pytest.param(lambda unit_of_work: unit_of_work.accounts.delete_range_async(Account.Balance >= 100),
                      id="delete_range_async"),  # accounts with transactions: ON DELETE RESTRICT
@@ -464,6 +464,6 @@ class TestAsyncOperationsWithStagedChanges:
             await other_session.delete(await other_session.get(Account, bank.account_id("2600000004")))
             await other_session.commit()
 
-        await unit_of_work.roles.add_single_async(Role(Name="Auditor"))
+        await unit_of_work.roles.add_single_async(make_role("Auditor"))
 
         assert await unit_of_work.accounts.count_async() == 4

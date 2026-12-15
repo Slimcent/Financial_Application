@@ -8,7 +8,7 @@ from Models.Entities.base_entity import LAZY, BaseEntity
 from Models.Entities.column_types import GUID, uuid7
 
 if TYPE_CHECKING:
-    from Models.Entities.Roles import Role
+    from Models.Entities.role import Role
 
 
 class RoleClaim(BaseEntity):

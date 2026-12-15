@@ -2,7 +2,7 @@
 import pytest
 from pydantic import ValidationError
 
-from Models.Dtos.Response.AccountTypeResponse import AccountTypeResponse
+from Models.Dtos.Response.account_type_response import AccountTypeResponse
 from Models.Dtos.Response.paged_response import PagedResponse
 from Models.Dtos.Response.transaction_response import TransactionsResponse
 from Models.Entities import Account
@@ -54,11 +54,11 @@ def test_items_without_a_type_argument_are_kept_as_given(paged_response_payload)
 def test_type_argument_validates_and_converts_the_items(paged_response_payload):
     response = PagedResponse[AccountTypeResponse](**paged_response_payload)
 
-    assert response.items == [AccountTypeResponse(account_type_id=1, name="Savings")]
+    assert response.items == [AccountTypeResponse(account_type_id=1, code="SAVINGS", name="Savings")]
 
 
 def test_invalid_item_is_reported_at_its_position(paged_response_payload):
-    items = [*paged_response_payload["items"], {"account_type_id": "abc", "name": "Current"}]
+    items = [*paged_response_payload["items"], {"account_type_id": "abc", "code": "CURRENT", "name": "Current"}]
 
     with pytest.raises(ValidationError) as exc_info:
         PagedResponse[AccountTypeResponse](**{**paged_response_payload, "items": items})
@@ -80,7 +80,7 @@ def test_typed_page_serialises_its_items(paged_response_payload):
     serialised = PagedResponse[AccountTypeResponse](**paged_response_payload).model_dump(mode="json")
 
     assert serialised == {"total_count": 3, "page": 2, "page_size": 2,
-                          "items": [{"account_type_id": 1, "name": "Savings"}]}
+                          "items": [{"account_type_id": 1, "code": "SAVINGS", "name": "Savings"}]}
 
 
 def test_typed_page_round_trips_through_json(paged_response_payload):

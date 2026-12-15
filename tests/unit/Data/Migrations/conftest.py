@@ -50,3 +50,17 @@ def head_schema(revision_sql, upgrade_path):
 @pytest.fixture(scope="module")
 def entity_schema(metadata_ddl):
     return apply_to_schema(metadata_ddl("mysql://"))
+
+
+@pytest.fixture(scope="module")
+def entity_schema_at(entity_schema, revision_sql, upgrade_path):
+    """The schema the entities had at a revision: the entity schema with the downgrade() of every later revision
+    applied, newest first. (The head schema is the entity schema: see test_79366144bc84_initial_schema.py.)"""
+
+    def _entity_schema_at(revision):
+        schema = entity_schema
+        for later in reversed(upgrade_path[upgrade_path.index(revision) + 1:]):
+            schema = apply_to_schema(revision_sql(later, "downgrade"), schema)
+        return schema
+
+    return _entity_schema_at

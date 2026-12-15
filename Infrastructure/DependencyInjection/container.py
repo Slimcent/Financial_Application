@@ -15,15 +15,17 @@
 from Data.Implementations.unit_of_work import UnitOfWork
 from Data.Interfaces.i_unit_of_work import IUnitOfWork
 from Data.database_orm_async import Database
-from Services.Implementations.AccountService import AccountService
-from Services.Implementations.AccountTypeService import AccountTypeService
-from Services.Implementations.CustomerService import CustomerService
-from Services.Implementations.StaffService import StaffService
-from Services.Implementations.UserService import UserService
+from Services.Implementations.account_service import AccountService
+from Services.Implementations.account_type_service import AccountTypeService
+from Services.Implementations.customer_service import CustomerService
+from Services.Implementations.role_and_claim_service import RoleAndClaimService
+from Services.Implementations.staff_service import StaffService
+from Services.Implementations.user_service import UserService
 from Services.Implementations.transaction_service import TransactionService
 from Services.Interfaces.i_account_service import IAccountService
 from Services.Interfaces.i_account_type_service import IAccountTypeService
 from Services.Interfaces.i_customer_service import ICustomerService
+from Services.Interfaces.i_role_and_claim_service import IRoleAndClaimService
 from Services.Interfaces.i_staff_service import IStaffService
 from Services.Interfaces.i_transaction_service import ITransactionService
 from Services.Interfaces.i_user_service import IUserService
@@ -33,7 +35,9 @@ class Container:
     def __init__(self, database: Database | None = None):
         self.database = database if database is not None else Database()
 
-        self.user_service: IUserService = UserService()
+        self.role_and_claim_service: IRoleAndClaimService = RoleAndClaimService()
+        # Users get their roles and claims through the role and claim service.
+        self.user_service: IUserService = UserService(self.role_and_claim_service)
         self.staff_service: IStaffService = StaffService(self.user_service)
         self.customer_service: ICustomerService = CustomerService(self.user_service)
         self.account_type_service: IAccountTypeService = AccountTypeService()
