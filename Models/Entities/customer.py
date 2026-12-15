@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import CheckConstraint, ForeignKey, ForeignKeyConstraint, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from Models.Constants.AppConstants import AppConstants
+from Models.Constants.app_constants import AppConstants
 from Models.Entities.base_entity import LAZY, BaseEntity
 from Models.Entities.column_types import GUID, uuid7
 

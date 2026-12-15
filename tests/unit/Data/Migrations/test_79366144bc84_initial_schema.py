@@ -20,8 +20,9 @@ REVISION = "79366144bc84"
 INITIAL_TABLE_NAMES = ["AccountTypes", "Roles", "TransactionModes", "TransactionStatuses", "TransactionTypes", "Users",
                        "Accounts", "Customers", "Staff", "Transactions"]
 # Initial tables whose indexes a later revision changes (faf8d4a5ab24: Users.RoleId -> Users.UserTypeId, and the
-# (UserId, UserTypeId) indexes of Staff and Customers); their final indexes are checked against the head schema.
-INDEXES_CHANGED_LATER = {"Users", "Staff", "Customers"}
+# (UserId, UserTypeId) indexes of Staff and Customers; 3c9e1a7d5b42: Roles.UserTypeId); their final indexes are checked
+# against the head schema.
+INDEXES_CHANGED_LATER = {"Users", "Staff", "Customers", "Roles"}
 
 
 @pytest.fixture(scope="module")

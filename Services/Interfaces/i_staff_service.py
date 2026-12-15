@@ -1,5 +1,5 @@
-"""Contract of the staff service: staff members (a user of the staff user type with the staff, admin or super admin
-role, and a staff record).
+"""Contract of the staff service: staff members (a user of the staff user type with one of the roles of that user type,
+e.g. staff, admin or super admin, and a staff record).
 
 Every method is given the caller's unit of work, which must be active (``async with``). Methods that change data
 save their changes through it before they return: each is one transaction, so a staff member, its user and the
@@ -9,20 +9,20 @@ import uuid
 from abc import ABC, abstractmethod
 
 from Data.Interfaces.i_unit_of_work import IUnitOfWork
-from Models.Dtos.Request.StaffCreateRequest import StaffCreateRequest
-from Models.Dtos.Request.StaffUpdateRequest import StaffUpdateRequest
-from Models.Dtos.Response.UserResponse import UserResponse
+from Models.Dtos.Request.staff_create_request import StaffCreateRequest
+from Models.Dtos.Request.staff_update_request import StaffUpdateRequest
+from Models.Dtos.Response.user_response import UserResponse
 
 
 class IStaffService(ABC):
 
     @abstractmethod
     async def create_staff(self, unit_of_work: IUnitOfWork, request: StaffCreateRequest) -> UserResponse:
-        """Create the user (of the request's user type - the staff user type - with the request's role: staff, admin
-        or super admin) and its staff record; returns the new staff member.
+        """Create the user (of the staff user type, set by the service, with the request's role) and its staff
+        record; returns the new staff member.
 
         Raises NotFoundError if the user type or the role does not exist, BusinessRuleError if the user type is not
-        active, ConflictError if the email address is in use.
+        active or the role does not belong to the staff user type, ConflictError if the email address is in use.
         """
 
     @abstractmethod

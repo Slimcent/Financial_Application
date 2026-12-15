@@ -25,9 +25,10 @@ from Data.Implementations.unit_of_work import UnitOfWork
 from Models.Entities import (Account, AccountType, Base, Customer, Role, Staff, Transaction, TransactionMode,
                              TransactionStatus, TransactionType, User, UserRole, UserType)
 
-# The roles and user types, created in this order: their identifiers are those of AppConstants.
-ROLES = ["Customer", "Staff", "Admin", "SuperAdmin"]
+# The user types and roles, created in this order: their identifiers are those of AppConstants. A role belongs to one
+# user type (role name: user type name).
 USER_TYPES = ["Customer", "Staff"]
+ROLES = {"Customer": "Customer", "Staff": "Staff", "Admin": "Staff", "SuperAdmin": "Staff"}
 
 USERS = {
     # first name: (last name, user type, role); a customer has a customer record, a staff member a staff record
@@ -187,15 +188,31 @@ def bank(seeded_template):
     return seeded_template[1]
 
 
+def make_role(name, code=None, user_type="Staff"):
+    """A new (unsaved) role with every required column: a new code unless given, so that a save can only fail on what
+    a test is about (e.g. a name that is taken)."""
+    return Role(Code=code or f"TEST_{uuid.uuid4().hex[:12].upper()}", Name=name,
+                UserTypeId=USER_TYPES.index(user_type) + 1)
+
+
+def _code(name):
+    """The code of a lookup row of the test database: its name in upper case, words joined by "_" (SuperAdmin ->
+    SUPER_ADMIN), as the application's seed names them."""
+    return "".join(f"_{char}" if char.isupper() and position else char for position, char in enumerate(name)).upper()
+
+
 def _seed(seed_engine):
     with Session(seed_engine, expire_on_commit=False) as session:
-        roles = {name: Role(Name=name) for name in ROLES}
-        user_types = {name: UserType(Name=name) for name in USER_TYPES}
-        account_types = {name: AccountType(Type=name) for name in ("Savings", "Current", "Retirement")}
-        transaction_types = {name: TransactionType(Name=name) for name in ("Deposit", "Transfer")}
-        transaction_modes = {name: TransactionMode(Name=name) for name in ("Credit", "Debit")}
-        transaction_statuses = {name: TransactionStatus(Name=name) for name in ("Pending", "Completed")}
-        session.add_all([*roles.values(), *user_types.values(), *account_types.values(), *transaction_types.values(),
+        user_types = {name: UserType(Code=_code(name), Name=name) for name in USER_TYPES}
+        session.add_all(user_types.values())
+        session.flush()
+        roles = {name: Role(Code=_code(name), Name=name, UserTypeId=user_types[user_type].Id)
+                 for name, user_type in ROLES.items()}
+        account_types = {name: AccountType(Code=_code(name), Type=name) for name in ("Savings", "Current", "Retirement")}
+        transaction_types = {name: TransactionType(Code=_code(name), Name=name) for name in ("Deposit", "Transfer")}
+        transaction_modes = {name: TransactionMode(Code=_code(name), Name=name) for name in ("Credit", "Debit")}
+        transaction_statuses = {name: TransactionStatus(Code=_code(name), Name=name) for name in ("Pending", "Completed")}
+        session.add_all([*roles.values(), *account_types.values(), *transaction_types.values(),
                          *transaction_modes.values(), *transaction_statuses.values()])
         session.flush()
 
@@ -205,7 +222,8 @@ def _seed(seed_engine):
                                      UserTypeId=user_types[user_type].Id, Password="hash")
             session.add(users[first_name])
             session.flush()
-            user_roles[first_name] = UserRole(UserId=users[first_name].Id, RoleId=roles[role].Id)
+            user_roles[first_name] = UserRole(UserId=users[first_name].Id, RoleId=roles[role].Id,
+                                              UserTypeId=user_types[user_type].Id)
             session.add(user_roles[first_name])
             if user_type == "Customer":
                 session.add(Customer(UserId=users[first_name].Id, Address=f"{first_name} Street"))
@@ -295,11 +313,14 @@ def new_account(bank):
 
 
 @pytest.fixture
-def new_role():
-    """Build a new (unsaved) role; names are unique per call unless given."""
-    names = iter(range(1, 1_000_000))
+def new_role(bank):
+    """Build a new (unsaved) role of the staff user type unless another is given; codes and names are unique per call
+    unless given."""
+    numbers = iter(range(1, 1_000_000))
 
-    def _new_role(name=None):
-        return Role(Name=name or f"Role {next(names)}")
+    def _new_role(name=None, code=None, user_type="Staff"):
+        number = next(numbers)
+        return Role(Code=code or f"ROLE_{number}", Name=name or f"Role {number}",
+                    UserTypeId=bank.user_type_ids[user_type])
 
     return _new_role

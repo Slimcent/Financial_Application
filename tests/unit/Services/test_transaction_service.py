@@ -19,11 +19,11 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import select
 
-from Models.Constants.AppConstants import AppConstants
+from Models.Constants.app_constants import AppConstants
 from Models.Dtos.Request.fund_account_request import FundAccountRequest
 from Models.Dtos.Request.transaction_request import FundsTransferRequest, TransactionsRequest, UserTransactionsRequest
-from Models.Dtos.Response.AccountResponse import AccountResponse
-from Models.Dtos.Response.AccountsResponse import AccountsResponse
+from Models.Dtos.Response.account_response import AccountResponse
+from Models.Dtos.Response.accounts_response import AccountsResponse
 from Models.Dtos.Response.paged_response import PagedResponse
 from Models.Dtos.Response.transaction_response import TransactionResponse, TransactionsResponse
 from Models.Entities import Account, Transaction

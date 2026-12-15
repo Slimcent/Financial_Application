@@ -11,7 +11,7 @@ from Models.Entities.base_entity import LAZY, BaseEntity
 from Models.Entities.column_types import GUID, UTC_NOW_SERVER_DEFAULT, UtcDateTime, utc_now, uuid7
 
 if TYPE_CHECKING:
-    from Models.Entities.accounts import Account
+    from Models.Entities.account import Account
     from Models.Entities.transaction_mode import TransactionMode
     from Models.Entities.transaction_status import TransactionStatus
     from Models.Entities.transaction_type import TransactionType

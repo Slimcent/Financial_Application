@@ -25,7 +25,7 @@ from sqlalchemy.orm import joinedload, selectinload
 from Data.Implementations.unit_of_work import UnitOfWork
 from Models.Dtos.Response.paged_response import PagedResponse
 from Models.Entities import Account, AccountType, Role, User
-from tests.unit.Data.conftest import ROLES
+from tests.unit.Data.conftest import ROLES, make_role
 
 # SQLAlchemy warnings point at ORM misuse (e.g. an object that will not be saved), so they fail the tests; only
 # SQLite's note that it stores DECIMAL as a floating point number is expected.
@@ -570,9 +570,9 @@ class TestAdd:
             await result_of(operation(unit_of_work.accounts, account))
 
     @pytest.mark.parametrize("operation", [
-        pytest.param(lambda accounts: accounts.add_single(Role(Name="Teller")), id="add_single"),
-        pytest.param(lambda accounts: accounts.add_range([Role(Name="Teller")]), id="add_range"),
-        pytest.param(lambda accounts: accounts.add_single_async(Role(Name="Teller")), id="add_single_async"),
+        pytest.param(lambda accounts: accounts.add_single(make_role("Teller")), id="add_single"),
+        pytest.param(lambda accounts: accounts.add_range([make_role("Teller")]), id="add_range"),
+        pytest.param(lambda accounts: accounts.add_single_async(make_role("Teller")), id="add_single_async"),
     ])
     async def test_entity_of_another_type_is_rejected(self, unit_of_work, operation, result_of):
         with pytest.raises(TypeError):
@@ -1133,7 +1133,7 @@ class TestSave:
     async def test_new_entity_with_the_key_of_a_tracked_row_updates_that_row(self, unit_of_work, bank, persisted):
         tracked = await unit_of_work.account_types.get_by_id_async(bank.account_type_ids["Current"])
 
-        result = unit_of_work.account_types.save(AccountType(Id=tracked.Id, Type="Checking"))
+        result = unit_of_work.account_types.save(AccountType(Id=tracked.Id, Code="CHECKING", Type="Checking"))
         await unit_of_work.save_changes_async()
 
         assert result is tracked
@@ -1148,7 +1148,7 @@ class TestSave:
     async def test_new_entity_with_a_key_is_updated_or_inserted_by_the_database(self, unit_of_work, bank, persisted,
                                                                                find_id, expected_count, persist):
         account_type_id = find_id(bank)
-        entity = AccountType(Id=account_type_id, Type="Checking")
+        entity = AccountType(Id=account_type_id, Code="CHECKING", Type="Checking")
 
         if persist:
             await unit_of_work.account_types.save_async(entity)

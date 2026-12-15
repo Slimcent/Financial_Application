@@ -35,12 +35,13 @@ AUDIT_COLUMN_DEFINITIONS = {
 
 # (object in loaded_graph, many-to-one relationship, object it must resolve to)
 MANY_TO_ONE_IN_SESSION = [
+    ("role", "user_type", "user_type"),
     ("user", "user_type", "user_type"),
     ("user_role", "user", "user"),
     ("user_role", "role", "role"),
     ("user_claim", "user", "user"),
     ("role_claim", "role", "role"),
-    ("staff", "User", "user"),
+    ("staff", "user", "user"),
     ("customer", "user", "user"),
     ("account", "user", "user"),
     ("account", "account_type", "account_type"),
@@ -56,10 +57,11 @@ NEEDS_SQL = [
     ("role", "user_roles"),
     ("role", "claims"),
     ("user_type", "users"),
+    ("user_type", "roles"),
     ("user", "user_role"),
     ("user", "claims"),
     ("account_type", "accounts"),
-    ("user", "Staff"),
+    ("user", "staff"),
     ("user", "customer"),
     ("user", "accounts"),
     ("user", "transactions"),
@@ -276,6 +278,13 @@ def test_foreign_key_columns_lead_an_index(foreign_key):
 @pytest.fixture(params=RELATIONSHIPS, ids=[f"{rel.parent.class_.__name__}.{rel.key}" for rel in RELATIONSHIPS])
 def relationship(request):
     return request.param
+
+
+def test_relationship_name_is_snake_case(relationship):
+    # Columns are PascalCase (mapped to the database), relationships snake_case - e.g. Staff.user / User.staff, as
+    # Customer.user / User.customer - so include paths look alike for every entity ("user.user_type").
+    assert relationship.key == relationship.key.lower()
+    assert not relationship.key.startswith("_") and "__" not in relationship.key
 
 
 def test_relationship_never_loads_implicitly(relationship):

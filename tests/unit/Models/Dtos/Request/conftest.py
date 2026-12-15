@@ -17,11 +17,10 @@ VALID_USER_ID = "3f2b8c9e-6d4a-4e1f-9b7c-2a5d8e0f1c34"
 VALID_ACCOUNT_ID = "b7e4d1a2-9c3f-4a6b-8e5d-1f0c2b3a4d5e"
 VALID_CUSTOMER_ID = "5a1c9e7b-2d4f-4b8a-9c6e-0d3f1a2b4c6e"
 
-# User types and roles (AppConstants): a customer has the customer role, a staff member the staff, admin or super
-# admin role. A user type without a role rule (e.g. one added later) is checked by the service only.
-CUSTOMER_USER_TYPE_ID, STAFF_USER_TYPE_ID, USER_TYPE_WITHOUT_RULE = 1, 2, 7
+# User types and roles (AppConstants). Which roles belong to which user type is data (Roles.UserTypeId), checked by the
+# services: the requests only validate the identifiers.
+CUSTOMER_USER_TYPE_ID, STAFF_USER_TYPE_ID = 1, 2
 CUSTOMER_ROLE_ID, STAFF_ROLE_ID, ADMIN_ROLE_ID, SUPER_ADMIN_ROLE_ID = 1, 2, 3, 4
-STAFF_ROLE_IDS = [STAFF_ROLE_ID, ADMIN_ROLE_ID, SUPER_ADMIN_ROLE_ID]
 
 # An email address of exactly 254 characters (the maximum allowed): 64-char local part, 189-char domain.
 LONGEST_VALID_EMAIL = f"{'a' * 64}@{'b' * 63}.{'c' * 63}.{'d' * 57}.com"
@@ -32,21 +31,20 @@ LONGEST_VALID_EMAIL = f"{'a' * 64}@{'b' * 63}.{'c' * 63}.{'d' * 57}.com"
 # ---------------------------------------------------------------------------
 
 @pytest.fixture
-def user_payload():
+def user_create_payload():
     return {"last_name": "Doe", "first_name": "Jane", "email": "example@example.com",
             "user_type_id": CUSTOMER_USER_TYPE_ID, "role_id": CUSTOMER_ROLE_ID, "password": VALID_PASSWORD}
 
 
 @pytest.fixture
-def update_user_payload():
+def user_update_payload():
     return {"last_name": "Doe", "first_name": "Jane", "email": "example@example.com"}
 
 
 @pytest.fixture
-def customer_payload():
+def customer_create_payload():
     return {"last_name": "Doe", "first_name": "Jane", "email": "example@example.com", "address": "1 Main Street",
-            "account_type_id": 1, "user_type_id": CUSTOMER_USER_TYPE_ID, "role_id": CUSTOMER_ROLE_ID,
-            "password": VALID_PASSWORD}
+            "account_type_id": 1, "role_id": CUSTOMER_ROLE_ID, "password": VALID_PASSWORD}
 
 
 @pytest.fixture
@@ -57,7 +55,7 @@ def customer_update_payload():
 @pytest.fixture
 def staff_create_payload():
     return {"last_name": "Smith", "first_name": "John", "email": "example@example.com", "position": "Teller",
-            "user_type_id": STAFF_USER_TYPE_ID, "role_id": STAFF_ROLE_ID, "password": VALID_PASSWORD}
+            "role_id": STAFF_ROLE_ID, "password": VALID_PASSWORD}
 
 
 @pytest.fixture
@@ -66,18 +64,43 @@ def staff_update_payload():
 
 
 @pytest.fixture
-def account_type_payload():
-    return {"name": "Savings"}
+def account_type_create_payload():
+    return {"code": "FIXED_DEPOSIT", "name": "Fixed Deposit"}
 
 
 @pytest.fixture
-def role_payload():
-    return {"name": "Customer"}
+def account_type_update_payload():
+    return {"name": "Fixed Deposit"}
 
 
 @pytest.fixture
-def user_type_payload():
+def role_create_payload():
+    return {"code": "BRANCH_MANAGER", "name": "Branch Manager", "user_type_id": STAFF_USER_TYPE_ID}
+
+
+@pytest.fixture
+def role_update_payload():
+    return {"name": "Branch Manager"}
+
+
+@pytest.fixture
+def user_type_create_payload():
+    return {"code": "PARTNER", "name": "Partner"}
+
+
+@pytest.fixture
+def user_type_update_payload():
     return {"name": "Partner"}
+
+
+@pytest.fixture
+def role_users_move_payload():
+    return {"role_id": STAFF_ROLE_ID, "new_role_id": ADMIN_ROLE_ID}
+
+
+@pytest.fixture
+def user_role_change_payload():
+    return {"user_id": VALID_USER_ID, "role_id": STAFF_ROLE_ID, "new_role_id": ADMIN_ROLE_ID}
 
 
 @pytest.fixture
@@ -93,6 +116,38 @@ def user_claim_payload():
 @pytest.fixture
 def role_claim_payload():
     return {"role_id": ADMIN_ROLE_ID, "claim_type": "endpoint", "claim_value": "DELETE /api/users"}
+
+
+@pytest.fixture
+def claim_payload():
+    return {"claim_type": "endpoint", "claim_value": "GET /api/accounts"}
+
+
+@pytest.fixture
+def user_claims_payload(claim_payload):
+    return {"user_id": VALID_USER_ID, "claims": [claim_payload, {"claim_type": "endpoint",
+                                                                 "claim_value": "POST /api/transfers"}]}
+
+
+@pytest.fixture
+def role_claims_payload(claim_payload):
+    return {"role_id": ADMIN_ROLE_ID, "claims": [claim_payload, {"claim_type": "endpoint",
+                                                                 "claim_value": "DELETE /api/users"}]}
+
+
+@pytest.fixture
+def roles_create_payload(role_create_payload):
+    return {"roles": [role_create_payload, {"code": "AUDITOR", "name": "Auditor", "user_type_id": STAFF_USER_TYPE_ID}]}
+
+
+@pytest.fixture
+def role_update_item_payload():
+    return {"role_id": ADMIN_ROLE_ID, "name": "Administrator"}
+
+
+@pytest.fixture
+def roles_update_payload(role_update_item_payload):
+    return {"roles": [role_update_item_payload, {"role_id": STAFF_ROLE_ID, "name": "Teller"}]}
 
 
 @pytest.fixture
@@ -199,6 +254,34 @@ def valid_email(request):
     pytest.param(None, id="none"),
 ])
 def invalid_email(request):
+    return request.param
+
+
+@pytest.fixture(params=[
+    ("SUPER_ADMIN", "SUPER_ADMIN"),
+    ("super_admin", "SUPER_ADMIN"),          # normalised to upper case
+    ("  Branch_Manager2 ", "BRANCH_MANAGER2"),
+    ("X", "X"),
+    ("LEVEL_2", "LEVEL_2"),
+    ("A" * 50, "A" * 50),                    # maximum length (Code is VARCHAR(50))
+], ids=["upper", "lower", "trimmed-mixed-digit", "one-letter", "digit-part", "max-length"])
+def valid_code(request):
+    return request.param
+
+
+@pytest.fixture(params=[
+    pytest.param("A" * 51, id="too-long"),
+    pytest.param("2FA", id="leading-digit"),
+    pytest.param("_ADMIN", id="leading-underscore"),
+    pytest.param("ADMIN_", id="trailing-underscore"),
+    pytest.param("SUPER__ADMIN", id="double-underscore"),
+    pytest.param("SUPER ADMIN", id="inner-space"),
+    pytest.param("SUPER-ADMIN", id="hyphen"),
+    pytest.param("ÜBER", id="non-ascii-letter"),
+    pytest.param(5, id="int"),
+    pytest.param(None, id="none"),
+])
+def invalid_code(request):
     return request.param
 
 

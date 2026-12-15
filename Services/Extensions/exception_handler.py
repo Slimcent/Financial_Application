@@ -39,6 +39,13 @@ OUT_OF_RANGE_MESSAGE = "A value is outside the range the database can store."
 # Messages never repeat an email address or an account number: they are personal data.
 EMAIL_IN_USE_MESSAGE = "The email address is already in use."
 
+# The unique constraints a new user (with its role and claims) can violate, and what they mean.
+USER_CONFLICT_MESSAGES = {
+    "uq_Users_Email": EMAIL_IN_USE_MESSAGE,
+    "uq_UserRoles_UserId": "The user already has a role.",
+    "uq_UserClaims_UserId_ClaimType_ClaimValue": "The user has this claim already.",
+}
+
 # The check constraints of the entities (names from NAMING_CONVENTION) and what they mean.
 CHECK_MESSAGES = {
     "ck_Accounts_balance_non_negative": "The balance of an account cannot become negative.",

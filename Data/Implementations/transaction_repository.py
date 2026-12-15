@@ -1,10 +1,10 @@
 import uuid
 from Models.Entities.user import User
-from Models.Entities.Roles import Role
+from Models.Entities.role import Role
 from sqlalchemy import select
-from Models.Entities.Staff import Staff
+from Models.Entities.staff import Staff
 from typing import List, Optional
-from Models.Entities.accounts import Account
+from Models.Entities.account import Account
 from Models.Entities.customer import Customer
 from Data.database_orm_async import Database
 from sqlalchemy import or_

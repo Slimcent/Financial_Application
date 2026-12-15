@@ -9,22 +9,24 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
-from Models.Dtos.Response.AccountResponse import AccountResponse
-from Models.Dtos.Response.AccountTypeResponse import AccountTypeResponse
-from Models.Dtos.Response.AccountsResponse import AccountsResponse
-from Models.Dtos.Response.LoginResponse import LoginResponse
-from Models.Dtos.Response.RoleClaimResponse import RoleClaimResponse
-from Models.Dtos.Response.RoleResponse import RoleResponse
-from Models.Dtos.Response.UserClaimResponse import UserClaimResponse
-from Models.Dtos.Response.UserResponse import UserResponse
-from Models.Dtos.Response.UserRoleResponse import UserRoleResponse
-from Models.Dtos.Response.UserTypeResponse import UserTypeResponse
+from Models.Dtos.Response.claim_response import ClaimResponse
+from Models.Dtos.Response.account_response import AccountResponse
+from Models.Dtos.Response.account_type_response import AccountTypeResponse
+from Models.Dtos.Response.accounts_response import AccountsResponse
+from Models.Dtos.Response.login_response import LoginResponse
+from Models.Dtos.Response.role_claim_response import RoleClaimResponse
+from Models.Dtos.Response.role_response import RoleResponse
+from Models.Dtos.Response.user_claim_response import UserClaimResponse
+from Models.Dtos.Response.user_response import UserResponse
+from Models.Dtos.Response.user_role_response import UserRoleResponse
+from Models.Dtos.Response.user_type_response import UserTypeResponse
 from Models.Dtos.Response.base_response import BaseResponse, GuidId, IntegerId, Money
 from Models.Dtos.Response.paged_response import PagedResponse
 from Models.Dtos.Response.transaction_response import TransactionResponse, TransactionsResponse
 
 # Every response model with the fixture that provides a valid payload.
 RESPONSE_MODELS = [
+    (ClaimResponse, "claim_response_payload"),
     (AccountResponse, "account_response_payload"),
     (AccountsResponse, "accounts_response_payload"),
     (AccountTypeResponse, "account_type_response_payload"),

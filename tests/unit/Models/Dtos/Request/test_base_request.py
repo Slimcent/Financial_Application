@@ -6,18 +6,29 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from Models.Dtos.Request.AccountTypeRequest import AccountTypeRequest
-from Models.Dtos.Request.CustomerRequest import CustomerRequest
-from Models.Dtos.Request.CustomerUpdateRequest import CustomerUpdateRequest
-from Models.Dtos.Request.RoleClaimRequest import RoleClaimRequest
-from Models.Dtos.Request.RoleRequest import RoleRequest
-from Models.Dtos.Request.StaffCreateRequest import StaffCreateRequest
-from Models.Dtos.Request.StaffUpdateRequest import StaffUpdateRequest
-from Models.Dtos.Request.UpdateUserRequest import UpdateUserRequest
-from Models.Dtos.Request.UserClaimRequest import UserClaimRequest
-from Models.Dtos.Request.UserRequest import UserRequest
-from Models.Dtos.Request.UserRoleRequest import UserRoleRequest
-from Models.Dtos.Request.UserTypeRequest import UserTypeRequest
+from Models.Dtos.Request.account_type_create_request import AccountTypeCreateRequest
+from Models.Dtos.Request.account_type_update_request import AccountTypeUpdateRequest
+from Models.Dtos.Request.claim_request import ClaimRequest
+from Models.Dtos.Request.customer_create_request import CustomerCreateRequest
+from Models.Dtos.Request.customer_update_request import CustomerUpdateRequest
+from Models.Dtos.Request.role_claim_request import RoleClaimRequest
+from Models.Dtos.Request.role_claims_request import RoleClaimsRequest
+from Models.Dtos.Request.role_filter_request import RoleFilterRequest
+from Models.Dtos.Request.role_users_move_request import RoleUsersMoveRequest
+from Models.Dtos.Request.roles_create_request import RolesCreateRequest
+from Models.Dtos.Request.roles_update_request import RolesUpdateRequest, RoleUpdateItemRequest
+from Models.Dtos.Request.role_create_request import RoleCreateRequest
+from Models.Dtos.Request.role_update_request import RoleUpdateRequest
+from Models.Dtos.Request.staff_create_request import StaffCreateRequest
+from Models.Dtos.Request.staff_update_request import StaffUpdateRequest
+from Models.Dtos.Request.user_update_request import UserUpdateRequest
+from Models.Dtos.Request.user_claim_request import UserClaimRequest
+from Models.Dtos.Request.user_claims_request import UserClaimsRequest
+from Models.Dtos.Request.user_create_request import UserCreateRequest
+from Models.Dtos.Request.user_role_change_request import UserRoleChangeRequest
+from Models.Dtos.Request.user_role_request import UserRoleRequest
+from Models.Dtos.Request.user_type_create_request import UserTypeCreateRequest
+from Models.Dtos.Request.user_type_update_request import UserTypeUpdateRequest
 from Models.Dtos.Request.base_request import BaseRequest
 from Models.Dtos.Request.fund_account_request import FundAccountRequest
 from Models.Dtos.Request.pagination_request import PaginationRequest
@@ -30,18 +41,30 @@ from Models.Dtos.Request.transaction_request import (
 
 # Every request model with the fixture that provides a valid payload (None: all fields have defaults).
 REQUEST_MODELS = [
-    (AccountTypeRequest, "account_type_payload"),
-    (CustomerRequest, "customer_payload"),
+    (AccountTypeCreateRequest, "account_type_create_payload"),
+    (AccountTypeUpdateRequest, "account_type_update_payload"),
+    (CustomerCreateRequest, "customer_create_payload"),
     (CustomerUpdateRequest, "customer_update_payload"),
-    (RoleRequest, "role_payload"),
+    (RoleCreateRequest, "role_create_payload"),
+    (RoleUpdateRequest, "role_update_payload"),
     (RoleClaimRequest, "role_claim_payload"),
+    (RoleClaimsRequest, "role_claims_payload"),
+    (RoleFilterRequest, None),
+    (RoleUsersMoveRequest, "role_users_move_payload"),
+    (RolesCreateRequest, "roles_create_payload"),
+    (RoleUpdateItemRequest, "role_update_item_payload"),
+    (RolesUpdateRequest, "roles_update_payload"),
+    (ClaimRequest, "claim_payload"),
     (StaffCreateRequest, "staff_create_payload"),
     (StaffUpdateRequest, "staff_update_payload"),
-    (UpdateUserRequest, "update_user_payload"),
+    (UserUpdateRequest, "user_update_payload"),
     (UserClaimRequest, "user_claim_payload"),
-    (UserRequest, "user_payload"),
+    (UserClaimsRequest, "user_claims_payload"),
+    (UserCreateRequest, "user_create_payload"),
     (UserRoleRequest, "user_role_payload"),
-    (UserTypeRequest, "user_type_payload"),
+    (UserRoleChangeRequest, "user_role_change_payload"),
+    (UserTypeCreateRequest, "user_type_create_payload"),
+    (UserTypeUpdateRequest, "user_type_update_payload"),
     (FundAccountRequest, "fund_account_payload"),
     (PaginationRequest, None),
     (TransactionRequest, "transaction_payload"),
@@ -103,24 +126,24 @@ def test_request_cannot_be_modified_after_construction(model_and_payload):
     assert exc_info.value.errors()[0]["type"] == "frozen_instance"
 
 
-def test_positional_arguments_are_rejected(user_payload):
+def test_positional_arguments_are_rejected(user_create_payload):
     with pytest.raises(TypeError):
-        UserRequest(*user_payload.values())
+        UserCreateRequest(*user_create_payload.values())
 
 
-def test_validation_error_is_a_value_error(user_payload):
+def test_validation_error_is_a_value_error(user_create_payload):
     # main.py reports invalid requests through its `except ValueError` handler.
     with pytest.raises(ValueError):
-        UserRequest(**{**user_payload, "email": "invalid"})
+        UserCreateRequest(**{**user_create_payload, "email": "invalid"})
 
 
 @pytest.mark.parametrize("model, payload_fixture, field, submitted_value", [
-    (UserRequest, "user_payload", "password", "Zq9#x"),
-    (CustomerRequest, "customer_payload", "password", "Zq9#x"),
+    (UserCreateRequest, "user_create_payload", "password", "Zq9#x"),
+    (CustomerCreateRequest, "customer_create_payload", "password", "Zq9#x"),
     (StaffCreateRequest, "staff_create_payload", "password", "Zq9#x" * 20),
     (CustomerUpdateRequest, "customer_update_payload", "password", "Zq9#xSecret"),
     (StaffUpdateRequest, "staff_update_payload", "password", "Zq9#xSecret"),
-    (UpdateUserRequest, "update_user_payload", "email", "zq9x-private-address"),
+    (UserUpdateRequest, "user_update_payload", "email", "zq9x-private-address"),
     (FundsTransferRequest, "funds_transfer_payload", "sender_account_number", "Zq9x1234"),
 ], ids=["user-password", "customer-password", "staff-password", "customer-update-password",
         "staff-update-password", "email", "account-number"])

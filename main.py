@@ -1,11 +1,12 @@
 import asyncio
-from Application.AccountApplication import AccountApplication
-from Application.AccountTypesApplication import AccountTypesApplication
-from Application.CustomerApplication import CustomerApplication
-from Application.StaffApplication import StaffApplication
-from Application.TransactionApplication import TransactionApplication
-from ApplicationProcessing.ProcessAccount import ProcessAccount
-from ApplicationProcessing.ProcessTransaction import ProcessTransaction
+from Application.account_application import AccountApplication
+from Application.account_type_application import AccountTypeApplication
+from Application.customer_application import CustomerApplication
+from Application.role_and_claim_application import RoleAndClaimApplication
+from Application.staff_application import StaffApplication
+from Application.transaction_application import TransactionApplication
+from ApplicationProcessing.process_account import ProcessAccount
+from ApplicationProcessing.process_transaction import ProcessTransaction
 from Data.Seed.lookup_seed import LookupSeedError, seed_lookups_on_first_run_async
 from Infrastructure.DependencyInjection.container import Container
 from Services.Exceptions.domain_exceptions import ServiceError
@@ -22,9 +23,10 @@ async def main():
         async with unit_of_work_factory() as unit_of_work:
             await seed_lookups_on_first_run_async(unit_of_work)
 
-        account_type = AccountTypesApplication(unit_of_work_factory, container.account_type_service)
+        account_type = AccountTypeApplication(unit_of_work_factory, container.account_type_service)
         staff = StaffApplication(unit_of_work_factory, container.staff_service)
         customer = CustomerApplication(unit_of_work_factory, container.customer_service)
+        role_and_claim = RoleAndClaimApplication(unit_of_work_factory, container.role_and_claim_service)
         account = ProcessAccount(AccountApplication(unit_of_work_factory, container.account_service))
         transaction = ProcessTransaction(TransactionApplication(unit_of_work_factory, container.account_service,
                                                                 container.transaction_service))
@@ -34,6 +36,8 @@ async def main():
         # await staff.run_application()
 
         # await customer.run_application()
+
+        # await role_and_claim.run_application()
 
         await transaction.run_application()
 

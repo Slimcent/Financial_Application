@@ -8,20 +8,23 @@ from Data.Implementations.unit_of_work import UnitOfWork
 from Data.Interfaces.i_unit_of_work import IUnitOfWork
 from Infrastructure.DependencyInjection import container as container_module
 from Infrastructure.DependencyInjection.container import Container
-from Services.Implementations.AccountService import AccountService
-from Services.Implementations.AccountTypeService import AccountTypeService
-from Services.Implementations.CustomerService import CustomerService
-from Services.Implementations.StaffService import StaffService
-from Services.Implementations.UserService import UserService
+from Services.Implementations.account_service import AccountService
+from Services.Implementations.account_type_service import AccountTypeService
+from Services.Implementations.customer_service import CustomerService
+from Services.Implementations.role_and_claim_service import RoleAndClaimService
+from Services.Implementations.staff_service import StaffService
+from Services.Implementations.user_service import UserService
 from Services.Implementations.transaction_service import TransactionService
 from Services.Interfaces.i_account_service import IAccountService
 from Services.Interfaces.i_account_type_service import IAccountTypeService
 from Services.Interfaces.i_customer_service import ICustomerService
+from Services.Interfaces.i_role_and_claim_service import IRoleAndClaimService
 from Services.Interfaces.i_staff_service import IStaffService
 from Services.Interfaces.i_transaction_service import ITransactionService
 from Services.Interfaces.i_user_service import IUserService
 
 SERVICES = [
+    ("role_and_claim_service", IRoleAndClaimService, RoleAndClaimService),
     ("user_service", IUserService, UserService),
     ("staff_service", IStaffService, StaffService),
     ("customer_service", ICustomerService, CustomerService),
@@ -69,6 +72,10 @@ def test_services_are_created_once(container, attribute):
 @pytest.mark.parametrize("attribute", ["staff_service", "customer_service"])
 def test_user_service_is_shared_by_the_services_that_depend_on_it(container, attribute):
     assert getattr(container, attribute).user_service is container.user_service
+
+
+def test_user_service_gets_roles_and_claims_through_the_role_and_claim_service(container):
+    assert container.user_service.role_and_claim_service is container.role_and_claim_service
 
 
 def test_each_call_creates_a_new_inactive_unit_of_work(container):
