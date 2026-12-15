@@ -1,5 +1,5 @@
-"""The user access tables - UserTypes, UserRoles, UserClaims, RoleClaims - and the Users, Staff and Customers rows that
-depend on them, through the repositories of a unit of work on SQLite: the relationships between them and the
+"""The user access tables - UserTypes, Roles, UserRoles, UserClaims, RoleClaims - and the Users, Staff and Customers rows
+that depend on them, through the repositories of a unit of work on SQLite: the relationships between them and the
 constraints the database enforces.
 
 The `bank` rows (tests/unit/Data/conftest.py): customers Ada, Ben and Cy (customer user type, customer role) and staff
@@ -11,7 +11,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from Models.Constants.AppConstants import AppConstants
+from Models.Constants.app_constants import AppConstants
 from Models.Entities import Customer, Role, RoleClaim, Staff, User, UserClaim, UserRole, UserType
 
 # SQLAlchemy warnings point at ORM misuse (e.g. an object that will not be saved), so they fail the tests; only
@@ -74,16 +74,84 @@ class TestUserTypes:
 
         assert await persisted.get(UserType, bank.user_type_ids[user_type]) is not None
 
-    async def test_user_type_name_is_unique(self, unit_of_work, persisted):
-        with pytest.raises(IntegrityError, match="UNIQUE"):
-            await unit_of_work.user_types.add_single_async(UserType(Name="Staff"))
+    @pytest.mark.parametrize("code, name, taken", [("PARTNER", "Staff", "UserTypes.Name"),
+                                                    ("STAFF", "Partner", "UserTypes.Code")], ids=["name", "code"])
+    async def test_user_type_name_and_code_are_unique(self, unit_of_work, persisted, code, name, taken):
+        with pytest.raises(IntegrityError, match=f"UNIQUE constraint failed: {taken}"):
+            await unit_of_work.user_types.add_single_async(UserType(Code=code, Name=name))
+
+        assert await persisted.count(UserType) == 2
+
+    async def test_user_type_without_a_code_is_refused(self, unit_of_work, persisted):
+        with pytest.raises(IntegrityError, match="NOT NULL constraint failed: UserTypes.Code"):
+            await unit_of_work.user_types.add_single_async(UserType(Name="Partner"))
 
         assert await persisted.count(UserType) == 2
 
     async def test_new_user_type_is_active(self, unit_of_work, persisted):
-        user_type = await unit_of_work.user_types.add_single_async(UserType(Name="Partner"))
+        user_type = await unit_of_work.user_types.add_single_async(UserType(Code="PARTNER", Name="Partner"))
 
         assert (await persisted.get(UserType, user_type.Id)).Active is True
+
+
+# ---------------------------------------------------------------------------
+# Roles and user types: every role belongs to exactly one user type
+# ---------------------------------------------------------------------------
+
+class TestRoles:
+    async def test_every_role_belongs_to_exactly_one_user_type(self, persisted, bank):
+        roles = await persisted.all(select(Role))
+
+        assert {role.Name: role.UserTypeId for role in roles} == {
+            "Customer": AppConstants.CustomerUserTypeId, "Staff": AppConstants.StaffUserTypeId,
+            "Admin": AppConstants.StaffUserTypeId, "SuperAdmin": AppConstants.StaffUserTypeId}
+
+    async def test_roles_of_a_user_type_load_through_the_relationships(self, unit_of_work, bank):
+        staff_type = await unit_of_work.user_types.get_by_id_async(bank.user_type_ids["Staff"], includes=["roles"])
+        admin = await unit_of_work.roles.get_by_id_async(bank.role_ids["Admin"], includes=["user_type"])
+
+        assert sorted(role.Name for role in staff_type.roles) == ["Admin", "Staff", "SuperAdmin"]
+        assert admin.user_type is staff_type
+
+    @pytest.mark.parametrize("missing, message", [("UserTypeId", "NOT NULL"), ("Code", "NOT NULL")])
+    async def test_role_without_a_user_type_or_a_code_is_refused(self, unit_of_work, persisted, missing, message):
+        values = {"Code": "AUDITOR", "Name": "Auditor", "UserTypeId": AppConstants.StaffUserTypeId}
+        del values[missing]
+
+        with pytest.raises(IntegrityError, match=f"{message} constraint failed: Roles.{missing}"):
+            await unit_of_work.roles.add_single_async(Role(**values))
+
+        assert await persisted.count(Role) == 4
+
+    async def test_role_of_a_missing_user_type_is_refused(self, unit_of_work, persisted):
+        with pytest.raises(IntegrityError, match="FOREIGN KEY"):
+            await unit_of_work.roles.add_single_async(Role(Code="AUDITOR", Name="Auditor", UserTypeId=MISSING_ID))
+
+        assert await persisted.count(Role) == 4
+
+    @pytest.mark.parametrize("code, name, taken", [("AUDITOR", "Admin", "Roles.Name"),
+                                                    ("ADMIN", "Auditor", "Roles.Code")], ids=["name", "code"])
+    async def test_role_name_and_code_are_unique(self, unit_of_work, persisted, code, name, taken):
+        with pytest.raises(IntegrityError, match=f"UNIQUE constraint failed: {taken}"):
+            await unit_of_work.roles.add_single_async(Role(Code=code, Name=name,
+                                                           UserTypeId=AppConstants.StaffUserTypeId))
+
+        assert await persisted.count(Role) == 4
+
+    async def test_new_role_is_active(self, unit_of_work, persisted, new_role):
+        role = await unit_of_work.roles.add_single_async(new_role())
+
+        assert (await persisted.get(Role, role.Id)).Active is True
+
+    async def test_user_type_with_roles_cannot_be_deleted(self, unit_of_work, persisted):
+        # A user type nobody belongs to yet, but with a role: Roles.UserTypeId is ON DELETE RESTRICT.
+        user_type = await unit_of_work.user_types.add_single_async(UserType(Code="PARTNER", Name="Partner"))
+        await unit_of_work.roles.add_single_async(Role(Code="PARTNER", Name="Partner", UserTypeId=user_type.Id))
+
+        with pytest.raises(IntegrityError, match="FOREIGN KEY"):
+            await unit_of_work.user_types.delete_by_id_async(user_type.Id)
+
+        assert await persisted.get(UserType, user_type.Id) is not None
 
 
 # ---------------------------------------------------------------------------
@@ -106,7 +174,8 @@ class TestUserRoles:
     async def test_second_role_for_a_user_is_refused(self, unit_of_work, persisted, bank):
         with pytest.raises(IntegrityError, match="UNIQUE constraint failed: UserRoles.UserId"):
             await unit_of_work.user_roles.add_single_async(UserRole(UserId=bank.user_ids["Dee"],
-                                                                    RoleId=AppConstants.AdminRoleId))
+                                                                    RoleId=AppConstants.AdminRoleId,
+                                                                    UserTypeId=AppConstants.StaffUserTypeId))
 
         assert await persisted.count(UserRole, UserRole.UserId == bank.user_ids["Dee"]) == 1
 
@@ -117,7 +186,8 @@ class TestUserRoles:
         role_id = MISSING_ID if missing == "role" else AppConstants.CustomerRoleId
 
         with pytest.raises(IntegrityError, match="FOREIGN KEY"):
-            await unit_of_work.user_roles.add_single_async(UserRole(UserId=user_id, RoleId=role_id))
+            await unit_of_work.user_roles.add_single_async(UserRole(UserId=user_id, RoleId=role_id,
+                                                                    UserTypeId=AppConstants.CustomerUserTypeId))
 
         assert await persisted.count(UserRole) == len(bank.user_ids)
 
@@ -139,7 +209,8 @@ class TestUserRoles:
 
     async def test_user_with_a_role_cannot_be_deleted_before_its_role(self, unit_of_work, persisted, bank):
         user = await unit_of_work.users.add_single_async(_new_user(bank))
-        await unit_of_work.user_roles.add_single_async(UserRole(UserId=user.Id, RoleId=AppConstants.CustomerRoleId))
+        await unit_of_work.user_roles.add_single_async(UserRole(UserId=user.Id, RoleId=AppConstants.CustomerRoleId,
+                                                                UserTypeId=AppConstants.CustomerUserTypeId))
 
         with pytest.raises(IntegrityError):
             await unit_of_work.users.delete_by_id_async(user.Id)
@@ -153,13 +224,56 @@ class TestUserRoles:
     async def test_user_and_its_role_are_saved_together(self, unit_of_work, persisted, bank):
         role = await unit_of_work.roles.get_by_id_async(AppConstants.AdminRoleId)
         user = unit_of_work.users.add_single(_new_user(bank, user_type="Staff"))
-        unit_of_work.user_roles.add_single(UserRole(user=user, role=role))
+        unit_of_work.user_roles.add_single(UserRole(user=user, role=role, UserTypeId=AppConstants.StaffUserTypeId))
 
         await unit_of_work.save_changes_async()
 
         stored = await persisted.all(select(UserRole).where(UserRole.UserId == user.Id))
         assert [user_role.RoleId for user_role in stored] == [AppConstants.AdminRoleId]
         assert user.user_role.role is role
+
+    async def test_every_role_of_a_user_is_of_the_users_user_type(self, persisted, bank):
+        user_roles = await persisted.all(select(UserRole))
+        users = {user.Id: user for user in await persisted.all(select(User))}
+        roles = {role.Id: role for role in await persisted.all(select(Role))}
+
+        for user_role in user_roles:
+            assert user_role.UserTypeId == users[user_role.UserId].UserTypeId == roles[user_role.RoleId].UserTypeId
+
+    @pytest.mark.parametrize("user_type, role, user_type_id", [
+        ("Customer", AppConstants.AdminRoleId, AppConstants.CustomerUserTypeId),    # the role is not of that type
+        ("Customer", AppConstants.AdminRoleId, AppConstants.StaffUserTypeId),       # the user is not of that type
+        ("Staff", AppConstants.CustomerRoleId, AppConstants.StaffUserTypeId),
+        ("Staff", AppConstants.CustomerRoleId, AppConstants.CustomerUserTypeId),
+    ], ids=["customer-admin-as-customer", "customer-admin-as-staff", "staff-customer-as-staff",
+            "staff-customer-as-customer"])
+    async def test_database_refuses_a_role_of_another_user_type(self, unit_of_work, persisted, bank, user_type,
+                                                                role, user_type_id):
+        # The composite foreign keys to Users (Id, UserTypeId) and Roles (Id, UserTypeId) share UserTypeId: whatever
+        # UserTypeId says, the user and the role cannot both match it.
+        user = await unit_of_work.users.add_single_async(_new_user(bank, user_type=user_type))
+
+        with pytest.raises(IntegrityError, match="FOREIGN KEY"):
+            await unit_of_work.user_roles.add_single_async(UserRole(UserId=user.Id, RoleId=role,
+                                                                    UserTypeId=user_type_id))
+
+        assert await persisted.count(UserRole, UserRole.UserId == user.Id) == 0
+
+    async def test_database_refuses_changing_a_role_to_one_of_another_user_type(self, unit_of_work, persisted, bank):
+        dee_role = await unit_of_work.user_roles.get_by_id_async(bank.user_role_ids["Dee"])
+
+        with pytest.raises(IntegrityError, match="FOREIGN KEY"):
+            await unit_of_work.user_roles.update_single_async(dee_role, {"RoleId": AppConstants.CustomerRoleId})
+
+        assert (await persisted.get(UserRole, bank.user_role_ids["Dee"])).RoleId == AppConstants.StaffRoleId
+
+    async def test_role_user_type_cannot_change_while_users_have_the_role(self, unit_of_work, persisted):
+        admin = await unit_of_work.roles.get_by_id_async(AppConstants.StaffRoleId)
+
+        with pytest.raises(IntegrityError, match="FOREIGN KEY"):
+            await unit_of_work.roles.update_single_async(admin, {"UserTypeId": AppConstants.CustomerUserTypeId})
+
+        assert (await persisted.get(Role, AppConstants.StaffRoleId)).UserTypeId == AppConstants.StaffUserTypeId
 
 
 # ---------------------------------------------------------------------------

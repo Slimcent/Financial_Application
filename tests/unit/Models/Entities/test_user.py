@@ -16,7 +16,7 @@ RELATIONSHIPS = {
     "user_role": ("UserRole", "ONETOMANY", False, "user", frozenset({"Users.Id=UserRoles.UserId"})),
     "claims": ("UserClaim", "ONETOMANY", True, "user", frozenset({"Users.Id=UserClaims.UserId"})),
     # joined on UserId only, although Staff and Customers reference Users (Id, UserTypeId)
-    "Staff": ("Staff", "ONETOMANY", False, "User", frozenset({"Users.Id=Staff.UserId"})),
+    "staff": ("Staff", "ONETOMANY", False, "user", frozenset({"Users.Id=Staff.UserId"})),
     "customer": ("Customer", "ONETOMANY", False, "user", frozenset({"Users.Id=Customers.UserId"})),
     "accounts": ("Account", "ONETOMANY", True, "user", frozenset({"Users.Id=Accounts.UserId"})),
     "transactions": ("Transaction", "ONETOMANY", True, "user", frozenset({"Users.Id=Transactions.UserId"})),

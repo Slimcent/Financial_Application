@@ -39,7 +39,7 @@ Services/
 Infrastructure/
 ├── DependencyInjection/
 ├── Logging/
-└── Security.py
+└── security.py
 
 tests/
 ├── unit/
@@ -50,7 +50,7 @@ docs/
 
 ## Application Layers
 
-**Application** contains the account, account type, customer, staff and transaction application classes. `ApplicationProcessing` handles supporting processing operations. Both receive their dependencies through their constructors and call the services; they do not access the database themselves.
+**Application** contains the account, account type, customer, role and claim, staff and transaction application classes. `ApplicationProcessing` handles supporting processing operations. Both receive their dependencies through their constructors and call the services; they do not access the database themselves.
 
 **Services** contains the business logic for accounts, account types, customers, staff, users and transactions. Every service implements an interface from `Services/Interfaces` and works on the database only through the unit of work it is given.
 
@@ -87,7 +87,8 @@ async with container.create_unit_of_work() as unit_of_work:
 
 | Contract | Implementation | Purpose |
 | --- | --- | --- |
-| `IUserService` | `UserService` | Users shared by staff and customers, with their user type and role; changing a user's role; building blocks (`stage_*`, `ensure_*`) for the other services |
+| `IRoleAndClaimService` | `RoleAndClaimService` | Roles (create, rename, activate / deactivate, delete, filter; one or several at once), the role of each user (add to a user without one, change to another role, move every user of a role to another role, read) and claims of users and roles (add, edit, activate / deactivate - also several at once -, delete, read; a user's effective claims); building blocks `stage_user_in_role` and `stage_user_claims` for user creation |
+| `IUserService` | `UserService` | Users shared by staff and customers, with their user type, record, role and claims: `stage_new_user` is the one way users are created; building blocks (`stage_*`, `ensure_*`) for the other services. Uses `IRoleAndClaimService` for roles and claims |
 | `IStaffService` | `StaffService` | Staff members and their users (staff user type; staff, admin or super admin role) |
 | `ICustomerService` | `CustomerService` | Customers, their users (customer user type and role) and accounts; opening, closing and deactivating accounts |
 | `IAccountTypeService` | `AccountTypeService` | Account types |
@@ -96,12 +97,14 @@ async with container.create_unit_of_work() as unit_of_work:
 
 Every operation takes the caller's unit of work as its first argument. Operations that change data stage their changes and save them with one `save_changes_async()` before they return, so related rows (a user, its role and its customer record, both sides of a transfer) are saved together or not at all.
 
-- **Users, user types and roles.** Every user belongs to one user type (customer or staff) and has one role (`UserRoles`). Both are selected in the request that creates the user (`UserRequest`, `StaffCreateRequest`, `CustomerRequest`): a customer has the customer user type and role; a staff member the staff user type and the staff, admin or super admin role (`AppConstants.UserTypeRoleIds`). The user service checks that the user type exists and is active and that the role exists and fits it, and stages the user and its `UserRoles` row together; the staff and customer services stage their record with it. Deleting a user (or a staff member or customer) deletes the user's claims and role first (`stage_user_deletion`).
+- **Users, user types and roles.** Every user belongs to one user type (customer or staff) and has one role (`UserRoles`). Every role belongs to one user type (`Roles.UserTypeId`), and a user can only have a role of its own user type — which roles a user type has is data, not a list in the code, so roles added later can be given to users. The services set the user type they create and take the role from the request: a staff member gets the staff user type and `StaffCreateRequest.role_id`, a customer the customer user type and `CustomerCreateRequest.role_id` - an active role of that user type (e.g. staff, admin or super admin; the customer role or a customer role added later). `UserCreateRequest` selects both. Users are created in one place, `UserService.stage_new_user()`: it resolves the record the user type needs (a `Staff` for the staff user type, a `Customer` for the customer user type, none for any other) and refuses a missing or wrong one, attaches the record through the user's navigation (`User.staff` / `User.customer`), has the role and claim service attach the role (`User.user_role`: an active role of the user's user type) and the request's claims (`User.claims`), and stages only the user. The staff service passes a new `Staff`, the customer service a new `Customer` and then attaches the first account (`User.accounts`); their one save writes the user and everything hanging off it, or nothing. When the customer's generated account number was taken meanwhile, the customer service stages the same user again with a new number: a user is checked, built and its password hashed once per creation, however many saves it takes. A user is never created without a role. Deleting a user (or a staff member or customer) deletes the user's claims and role first (`stage_user_deletion`).
 
+- **Roles and claims.** `RoleAndClaimService` manages roles, the role of each user and claims. A role belongs to one user type; only an active role can be given to a user, and only to a user of that user type. A user always has an active role: `change_user_role` moves a user from its role to a new one (`UserRoleChangeRequest` requires the new role), `move_users_to_role` moves every user of a role to another one, no operation takes a role away without a replacement, and only a role nobody has can be deactivated. Row locks (`for_update`, held until the save) serialise concurrent role changes: `change_user_role` locks the new role and then the user's `UserRoles` row, `move_users_to_role` both roles in Id order, `add_user_to_role` and `toggle_role_active_status` the role - always roles before `UserRoles` rows, so these operations cannot deadlock each other. The seeded roles (recognised by their codes) cannot be deleted or deactivated, only renamed; a role that users have cannot be deleted, and a role's claims are deleted with it. Several roles or claims can be created, renamed, deleted, activated or deactivated in one call, all or nothing; an inactive claim does not count for its user or role. Claim types and values are normalised by the requests (`normalise_claim_type` / `normalise_claim_value`: e.g. `" get /API/Accounts/ "` becomes `"GET /api/accounts"`), so one claim is unique on every database. A user's effective claims are the active claims of its active role and its own active claims. Its operations save once, so they also work inside a transaction the caller began (the user service calls `stage_user_in_role` / `stage_user_claims` through dependency injection).
+- **Seeded rows.** Rows the lookup seed adds (recognised by their codes, `Data/Seed/lookup_seed.is_seeded`) belong to the application: seeded roles and account types cannot be deleted.
 - **Money.** Funding and transfers lock the account rows (`for_update`) before the balance changes; a transfer locks both accounts in one query, in primary-key order. The debit and the credit of a transfer share a `TransferReference`. Amounts and balances are `Decimal`.
 - **Active accounts.** An account can only be funded, send or receive money while both the account and its owner are active. A deactivated customer cannot open accounts.
 - **Queries.** Filtering, searching and paging run in the database. The non-paginated transaction list returns the 15 most recent matching transactions.
-- **Helpers.** `Services/Extensions` holds the error translation (`exception_handler.py`) and the entity-to-response mapping (`response_mappers.py`); `Services/Handler/AccountNumber.py` generates account numbers.
+- **Helpers.** `Services/Extensions` holds the error translation (`exception_handler.py`) and the entity-to-response mapping (`response_mappers.py`); `Services/Handler/account_number.py` generates account numbers.
 
 ## Error Handling
 
@@ -129,7 +132,7 @@ Response models (`Models/Dtos/Response`) are pydantic models derived from `BaseR
 
 ## Password Hashing
 
-`Infrastructure/Security.py` hashes passwords with bcrypt. The cost is set by `BCRYPT_ROUNDS` (4 to 31, default 12). The services use the `*_async` functions, which run bcrypt in a worker thread so the event loop is not blocked.
+`Infrastructure/security.py` hashes passwords with bcrypt. The cost is set by `BCRYPT_ROUNDS` (4 to 31, default 12). The services use the `*_async` functions, which run bcrypt in a worker thread so the event loop is not blocked.
 
 ## Database
 
@@ -137,21 +140,25 @@ SQLAlchemy 2.x is used for ORM mappings and database operations. Entity definiti
 
 Major entities use UUID identifiers, while lookup entities retain integer identifiers where appropriate. Common entity fields are defined in `Models/Entities/base_entity.py`.
 
-Alembic migrations are stored in `Data/Migrations`. Revision `79366144bc84` defines the initial schema for fresh database installations; revision `87878a138824` adds `Accounts.Active`; revision `faf8d4a5ab24` adds the user types, user roles and claims and moves the role of a user from `Users.RoleId` to `UserRoles`.
+Alembic migrations are stored in `Data/Migrations`. Revision `79366144bc84` defines the initial schema for fresh database installations; revision `87878a138824` adds `Accounts.Active`; revision `faf8d4a5ab24` adds the user types, user roles and claims and moves the role of a user from `Users.RoleId` to `UserRoles`; revision `3c9e1a7d5b42` adds the `Code` of the lookup tables, the user type of every role (`Roles.UserTypeId`) and `Roles.Active`.
+
+Revision `8d2f6b1c4e90` makes the database enforce the user type of a user's role (`UserRoles.UserTypeId` and the foreign keys to `Users (Id, UserTypeId)` and `Roles (Id, UserTypeId)`).
+
+Naming: module files are snake_case (PEP 8, e.g. `Models/Entities/staff.py`, `Services/Implementations/user_service.py`), classes PascalCase; request models are named `<Entity><Action>Request` (`UserCreateRequest`, `UserUpdateRequest`, `StaffCreateRequest`, ...). Relationships are named in snake_case (`Staff.user` / `User.staff`, like `Customer.user` / `User.customer`), columns in PascalCase, so include paths look alike for every entity (e.g. `"user.user_type"`).
 
 ### Users, User Types, Roles and Claims
 
 | Table | Purpose |
 | --- | --- |
-| `UserTypes` | The kind of user: Customer (1) or Staff (2); `Users.UserTypeId` is required |
-| `Roles` | Customer (1), Staff (2), Admin (3), SuperAdmin (4) |
-| `UserRoles` | The role of a user: one row per user (`UserId` unique) |
+| `UserTypes` | The kind of user: Customer (1, `CUSTOMER`) or Staff (2, `STAFF`); `Users.UserTypeId` is required |
+| `Roles` | Customer (1, `CUSTOMER`), Staff (2, `STAFF`), Admin (3, `ADMIN`), SuperAdmin (4, `SUPER_ADMIN`) and any role added later; each belongs to one user type (`Roles.UserTypeId`: the customer role to Customer, the others to Staff) and can be deactivated (`Active`) |
+| `UserRoles` | The role of a user: one row per user (`UserId` unique); `UserTypeId` is the user type of both the user and the role (foreign keys to `Users (Id, UserTypeId)` and `Roles (Id, UserTypeId)`), so the database refuses a role of another user type |
 | `UserClaims` | Claims (endpoints) given to a user in addition to the claims of its role |
 | `RoleClaims` | The claims of a role: every user with the role has them |
 
-A staff record can only belong to a user of the staff user type and a customer record to a user of the customer user type (`Staff.UserTypeId` / `Customers.UserTypeId`, fixed by a check constraint and part of a foreign key to `Users (Id, UserTypeId)`), so a user is never both. The new tables have an `Active` flag. Every foreign key is `ON DELETE RESTRICT`.
+A staff record can only belong to a user of the staff user type and a customer record to a user of the customer user type (`Staff.UserTypeId` / `Customers.UserTypeId`, fixed by a check constraint and part of a foreign key to `Users (Id, UserTypeId)`), so a user is never both. `UserTypes`, `Roles`, `UserRoles`, `UserClaims` and `RoleClaims` have an `Active` flag. Every foreign key is `ON DELETE RESTRICT`.
 
-The lookup rows (roles, user types, account types, transaction types, modes and statuses) use the identifiers in `Models/Constants/AppConstants.py`. `Data/Seed/lookup_seed.py` adds the rows that are missing when the application starts — all of them on the first run — and stops with a `LookupSeedError` when the lookup data contradicts the constants.
+The lookup rows (user types, roles, account types, transaction types, modes and statuses) use the identifiers in `Models/Constants/app_constants.py`. Every lookup row has a `Code`: a unique, stable identifier (e.g. `SUPER_ADMIN`) that is given when the row is created and never changed — the requests that create a row carry it (`RoleCreateRequest`, `UserTypeCreateRequest`, `AccountTypeCreateRequest`), the requests that edit one do not (`RoleUpdateRequest`, `UserTypeUpdateRequest`, `AccountTypeUpdateRequest`). `Data/Seed/lookup_seed.py` recognises its rows by identifier and code, not by name (a seeded row can be renamed); it adds the rows that are missing when the application starts — all of them on the first run — and stops with a `LookupSeedError` when the lookup data contradicts the seed.
 
 ## Data Access
 

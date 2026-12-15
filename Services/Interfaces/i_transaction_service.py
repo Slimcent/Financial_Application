@@ -10,8 +10,8 @@ from abc import ABC, abstractmethod
 from Data.Interfaces.i_unit_of_work import IUnitOfWork
 from Models.Dtos.Request.fund_account_request import FundAccountRequest
 from Models.Dtos.Request.transaction_request import FundsTransferRequest, TransactionsRequest, UserTransactionsRequest
-from Models.Dtos.Response.AccountResponse import AccountResponse
-from Models.Dtos.Response.AccountsResponse import AccountsResponse
+from Models.Dtos.Response.account_response import AccountResponse
+from Models.Dtos.Response.accounts_response import AccountsResponse
 from Models.Dtos.Response.paged_response import PagedResponse
 from Models.Dtos.Response.transaction_response import TransactionsResponse
 

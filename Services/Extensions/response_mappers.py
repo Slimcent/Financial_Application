@@ -8,12 +8,16 @@ from collections.abc import Iterable, Sequence
 from decimal import Decimal
 from typing import Optional
 
-from Models.Dtos.Response.AccountResponse import AccountResponse
-from Models.Dtos.Response.AccountTypeResponse import AccountTypeResponse
-from Models.Dtos.Response.AccountsResponse import AccountsResponse
-from Models.Dtos.Response.UserResponse import UserResponse
+from Models.Dtos.Response.account_response import AccountResponse
+from Models.Dtos.Response.account_type_response import AccountTypeResponse
+from Models.Dtos.Response.accounts_response import AccountsResponse
+from Models.Dtos.Response.role_claim_response import RoleClaimResponse
+from Models.Dtos.Response.role_response import RoleResponse
+from Models.Dtos.Response.user_claim_response import UserClaimResponse
+from Models.Dtos.Response.user_response import UserResponse
+from Models.Dtos.Response.user_role_response import UserRoleResponse
 from Models.Dtos.Response.transaction_response import TransactionResponse, TransactionsResponse
-from Models.Entities import Account, AccountType, Customer, Staff, Transaction, User
+from Models.Entities import Account, AccountType, Customer, Role, RoleClaim, Staff, Transaction, User, UserClaim, UserRole
 
 ZERO = Decimal("0.00")
 
@@ -22,11 +26,11 @@ USER_INCLUDES = ("user_type", "user_role.role")
 
 # Includes that load what the transaction mappers read.
 TRANSACTION_INCLUDES = ("account.account_type", "transaction_type", "transaction_mode", "transaction_status", "sender")
-TRANSACTIONS_INCLUDES = (*TRANSACTION_INCLUDES, "user.customer", "user.Staff")
+TRANSACTIONS_INCLUDES = (*TRANSACTION_INCLUDES, "user.customer", "user.staff")
 
 
 def to_account_type_response(account_type: AccountType) -> AccountTypeResponse:
-    return AccountTypeResponse(account_type_id=account_type.Id, name=account_type.Type)
+    return AccountTypeResponse(account_type_id=account_type.Id, code=account_type.Code, name=account_type.Type)
 
 
 def to_accounts_response(account: Account, account_type: Optional[AccountType] = None) -> AccountsResponse:
@@ -78,7 +82,7 @@ def to_user_response(user: User, *, customer: Optional[Customer] = None, staff: 
 
 def to_staff_response(staff: Staff) -> UserResponse:
     """A staff member loaded with its user and the user's USER_INCLUDES."""
-    return to_user_response(staff.User, staff=staff)
+    return to_user_response(staff.user, staff=staff)
 
 
 def to_customer_response(customer: Customer) -> UserResponse:
@@ -133,7 +137,7 @@ def to_transactions_response(transaction: Transaction) -> TransactionsResponse:
     user = transaction.user
     account = transaction.account
     customer = user.customer
-    staff = user.Staff
+    staff = user.staff
     return TransactionsResponse(
         user_id=user.Id,
         last_name=user.LastName,
@@ -158,6 +162,29 @@ def to_transactions_response(transaction: Transaction) -> TransactionsResponse:
         sender_id=transaction.SenderId,
         sender=_full_name(transaction.sender),
     )
+
+
+def to_role_response(role: Role) -> RoleResponse:
+    return RoleResponse(role_id=role.Id, code=role.Code, name=role.Name, user_type_id=role.UserTypeId,
+                        active=role.Active)
+
+
+def to_user_role_response(user_role: UserRole, role: Optional[Role] = None) -> UserRoleResponse:
+    """The role of a user. ``role`` defaults to the loaded ``user_role.role`` (its name is shown when it is given or
+    loaded)."""
+    role = role if role is not None else user_role.role
+    return UserRoleResponse(user_role_id=user_role.Id, user_id=user_role.UserId, role_id=user_role.RoleId,
+                            role_name=role.Name if role is not None else None, active=user_role.Active)
+
+
+def to_user_claim_response(claim: UserClaim) -> UserClaimResponse:
+    return UserClaimResponse(claim_id=claim.Id, user_id=claim.UserId, claim_type=claim.ClaimType,
+                             claim_value=claim.ClaimValue, active=claim.Active)
+
+
+def to_role_claim_response(claim: RoleClaim) -> RoleClaimResponse:
+    return RoleClaimResponse(claim_id=claim.Id, role_id=claim.RoleId, claim_type=claim.ClaimType,
+                             claim_value=claim.ClaimValue, active=claim.Active)
 
 
 def _full_name(user: Optional[User]) -> Optional[str]:

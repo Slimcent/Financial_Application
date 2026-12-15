@@ -10,9 +10,13 @@ The project separates application workflows, business logic, persistence, models
 
 * Customer management
 * Staff management
-* User types (customer, staff) and roles (customer, staff, admin, super admin): every user has exactly one of each, selected when the user is created
-* Changing a user's role (within the roles of its user type)
-* Claims (endpoints) for roles and for individual users, for authorisation later
+* User types (customer, staff) and roles (customer, staff, admin, super admin, and roles added later): every user has exactly one of each; every role belongs to one user type, and a user can only have a role of its own user type
+* Staff and customers are created with a role chosen in the request (an active role of their user type); the services set the user type
+* Users created in one step through their navigations: the user, its staff or customer record, its role, its claims and a customer's first account are saved together or not at all; a user is never created without an active role
+* Changing a user's role (within the roles of its user type, always to a new active role: a user is never left without one); the database refuses a role of another user type
+* Role management: creating, renaming, activating / deactivating (only roles nobody has) and deleting roles (one or several at once), filtering roles, adding users to roles, changing their roles and moving every user of a role to another role; concurrent role changes are serialised by row locks
+* Lookup codes: every lookup row (roles, user types, account types, ...) has a stable code that never changes, so seeded rows can be renamed; seeded roles and account types cannot be deleted
+* Claims (endpoints) for roles and for individual users - added, edited, activated / deactivated (also several at once), deleted and read, normalised to one canonical form - and each user's effective claims, for authorisation later
 * User management
 * Account ownership and customer relationships
 * Active account and user validation
@@ -66,19 +70,20 @@ The repository is organized into separate layers:
 Financial_Application
 │
 ├── Application
-│   ├── AccountApplication.py
-│   ├── AccountTypesApplication.py
-│   ├── CustomerApplication.py
-│   ├── StaffApplication.py
-│   └── TransactionApplication.py
+│   ├── account_application.py
+│   ├── account_type_application.py
+│   ├── customer_application.py
+│   ├── role_and_claim_application.py
+│   ├── staff_application.py
+│   └── transaction_application.py
 │
 ├── ApplicationProcessing
-│   ├── ProcessAccount.py
-│   └── ProcessTransaction.py
+│   ├── process_account.py
+│   └── process_transaction.py
 │
 ├── Services
-│   ├── Interfaces          (IUserService, IStaffService, ICustomerService, ...)
-│   ├── Implementations     (UserService, StaffService, CustomerService, ...)
+│   ├── Interfaces          (IRoleAndClaimService, IUserService, IStaffService, ICustomerService, ...)
+│   ├── Implementations     (RoleAndClaimService, UserService, StaffService, CustomerService, ...)
 │   ├── Exceptions          (domain errors)
 │   ├── Extensions          (error translation, response mapping)
 │   └── Handler             (account number generation)
@@ -100,7 +105,7 @@ Financial_Application
 ├── Infrastructure
 │   ├── DependencyInjection (composition root)
 │   ├── Logging
-│   └── Security.py         (password hashing)
+│   └── security.py         (password hashing)
 │
 ├── Api                     (reserved for API routers)
 ├── tests
@@ -244,7 +249,7 @@ which can be used to maintain database migrations as the models evolve. Create o
 alembic upgrade head
 ```
 
-The lookup data (roles, user types, account types, transaction types, modes and statuses) is seeded by the application: missing rows are added when it starts, all of them on the first run. It can also be run on its own:
+The lookup data (roles, user types, account types, transaction types, modes and statuses) is seeded by the application: missing rows are added when it starts, all of them on the first run. Seeded rows are recognised by their identifier and their code (e.g. `SUPER_ADMIN`), not by their name. It can also be run on its own:
 
 ```bash
 python -m Data.Seed.lookup_seed

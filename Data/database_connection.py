@@ -1,7 +1,7 @@
 import os
 import aiomysql
 from dotenv import load_dotenv
-from Models.Constants.AppConstants import AppConstants
+from Models.Constants.app_constants import AppConstants
 
 load_dotenv()
 

@@ -108,11 +108,14 @@ class TestRealDatabaseViolations:
             await unit_of_work.save_changes_async()
         return integrity_violation(exc_info.value)
 
-    async def test_unique(self, unit_of_work):
-        violation = await self._violation(unit_of_work,
-                                          lambda work: work.account_types.add_single(AccountType(Type="Savings")))
+    @pytest.mark.parametrize("code, name, constraint", [("SAVINGS_PLUS", "Savings", "uq_AccountTypes_Type"),
+                                                         ("SAVINGS", "Savings Plus", "uq_AccountTypes_Code")],
+                             ids=["name", "code"])
+    async def test_unique(self, unit_of_work, code, name, constraint):
+        violation = await self._violation(unit_of_work, lambda work: work.account_types.add_single(
+            AccountType(Code=code, Type=name)))
 
-        assert violation == IntegrityViolation(ViolationKind.UNIQUE, "uq_AccountTypes_Type")
+        assert violation == IntegrityViolation(ViolationKind.UNIQUE, constraint)
 
     async def test_foreign_key_of_a_new_row(self, unit_of_work):
         violation = await self._violation(unit_of_work, lambda work: work.accounts.add_single(

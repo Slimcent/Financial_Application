@@ -9,21 +9,22 @@ import uuid
 from abc import ABC, abstractmethod
 
 from Data.Interfaces.i_unit_of_work import IUnitOfWork
-from Models.Dtos.Request.CustomerRequest import CustomerRequest
-from Models.Dtos.Request.CustomerUpdateRequest import CustomerUpdateRequest
-from Models.Dtos.Response.AccountsResponse import AccountsResponse
-from Models.Dtos.Response.UserResponse import UserResponse
+from Models.Dtos.Request.customer_create_request import CustomerCreateRequest
+from Models.Dtos.Request.customer_update_request import CustomerUpdateRequest
+from Models.Dtos.Response.accounts_response import AccountsResponse
+from Models.Dtos.Response.user_response import UserResponse
 
 
 class ICustomerService(ABC):
 
     @abstractmethod
-    async def create_customer(self, unit_of_work: IUnitOfWork, request: CustomerRequest) -> UserResponse:
-        """Create the user (of the request's user type - the customer user type - with the customer role), the
-        customer record and the customer's first account; returns the new customer.
+    async def create_customer(self, unit_of_work: IUnitOfWork, request: CustomerCreateRequest) -> UserResponse:
+        """Create the user (of the customer user type, set by the service, with the request's role: an active role
+        of the customer user type), the customer record and the customer's first account; returns the new customer.
 
         Raises NotFoundError if the account type, the user type or the role does not exist, BusinessRuleError if the
-        user type is not active, ConflictError if the email address is in use or no free account number was found.
+        user type or the role is not active or the role is not one of the customer user type, ConflictError if the
+        email address is in use or no free account number was found.
         """
 
     @abstractmethod

@@ -1,5 +1,103 @@
 # Change Log
 
+## 2026-12-09
+
+Details: [009 — Role Locks, Active Roles and Customer Roles](009-role-locks-active-roles-and-customer-roles.md).
+
+### Added
+
+- `RoleAndClaimService.move_users_to_role()` and `RoleUsersMoveRequest`: every user of a role moves to another active role of the same user type, in one save.
+- `CustomerCreateRequest.role_id`: the customer's role comes from the request.
+
+### Changed
+
+- `change_user_role` locks the new role and the user's role row until the save, so concurrent changes of a user are made one after the other; `add_user_to_role` and `move_users_to_role` lock the roles they give.
+- Only a role that no user has can be deactivated.
+- The customer service gives the role of the request (an active role of the customer user type) instead of the seeded customer role.
+- A customer creation that retries its save (taken account number) builds the user and hashes its password once.
+
+### Testing
+
+- Tests for the locks, the deactivation rule, moving users, customer roles from the request and the single user build; each fix checked by breaking it on purpose.
+- Verified all 3,991 unit tests locally.
+
+## 2026-12-08
+
+Details: [008 — User Creation Through Navigations](008-user-creation-through-navigations.md).
+
+### Added
+
+- `UserRoleChangeRequest`: a user's role is changed to a new role, which is required.
+- Claim activation: `toggle_user_claim_active_status`, `toggle_role_claim_active_status`, and `deactivate_*` / `activate_*` for several user or role claims at once (all or nothing).
+- `RoleAndClaimService.stage_user_claims()`; optional `claims` in `UserCreateRequest` and `StaffCreateRequest`.
+- `USER_CONFLICT_MESSAGES` (email, role and claim conflicts of a new user), shared by the user, staff and customer services.
+- Tests of the role and claim service and of its requests; tests of user creation through the navigations.
+
+### Changed
+
+- Users are created through their navigations: `UserService.stage_new_user(request, record)` attaches the staff or customer record the user type requires, the role and the claims (through the role and claim service) and stages only the user; the staff and customer services pass their record (and the customer's first account) and save once.
+- Only active roles of the user's user type are given to users, when they are created and when their role changes.
+- `RoleAndClaimService.change_user_role()` takes a `UserRoleChangeRequest` (current role and new role).
+- `UserService` receives `IRoleAndClaimService` (dependency injection); `create_user` only creates users of user types without a staff or customer record.
+
+### Removed
+
+- `UserService.change_user_role()` (roles belong to the role and claim service).
+- `RoleAndClaimService.remove_user_from_role()` (a user is never left without a role).
+
+### Testing
+
+- Verified all 3,938 unit tests locally.
+
+## 2026-12-07
+
+Details: [007 — Role and Claim Service](007-role-and-claim-service.md).
+
+### Added
+
+- Role and claim service (`IRoleAndClaimService` / `RoleAndClaimService`, `Container.role_and_claim_service`, `RoleAndClaimApplication`): creating, renaming, activating / deactivating, deleting and filtering roles (one or several at once); adding users to roles, changing and removing their roles, reading a user's role and the users of a role; adding, editing, deleting and reading claims of users and roles; a user's effective claims; `stage_user_in_role` for the services that create users.
+- Requests `ClaimRequest`, `UserClaimsRequest`, `RoleClaimsRequest`, `RolesCreateRequest`, `RolesUpdateRequest` / `RoleUpdateItemRequest`, `RoleFilterRequest`; response `ClaimResponse`; role, user role and claim response mappers.
+- `UserRoles.UserTypeId` and the foreign keys to `Users (Id, UserTypeId)` and `Roles (Id, UserTypeId)`: the database refuses a role of another user type (revision `8d2f6b1c4e90`).
+- `seeded_codes()` / `is_seeded()` in the lookup seed.
+
+### Changed
+
+- Seeded account types cannot be deleted; seeded roles cannot be deleted or deactivated.
+- Claim types and values are normalised to one canonical form by the requests.
+- Module files are snake_case everywhere (e.g. `user_service.py`, `staff.py`, `staff_create_request.py`, `security.py`); `UpdateUserRequest`, `UserRequest`, `CustomerRequest` and `AccountTypesApplication` are now `UserUpdateRequest`, `UserCreateRequest`, `CustomerCreateRequest` and `AccountTypeApplication`.
+
+### Testing
+
+- Tests for the database rule of a user's role, revision `8d2f6b1c4e90`, the protected seeded rows and claim normalisation; test files renamed after their modules. No tests of the role and claim service yet.
+- Verified all 3,632 unit tests locally.
+
+## 2026-12-06
+
+Details: [006 — Lookup Codes and Role User Types](006-lookup-codes-and-role-user-types.md).
+
+### Added
+
+- `Code` on every lookup table (`UserTypes`, `Roles`, `AccountTypes`, `TransactionTypes`, `TransactionModes`, `TransactionStatuses`): a unique, stable identifier given when a row is created and never changed.
+- `Roles.UserTypeId` (every role belongs to one user type) and `Roles.Active`; revision `3c9e1a7d5b42`.
+- Requests `RoleCreateRequest` / `RoleUpdateRequest`, `UserTypeCreateRequest` / `UserTypeUpdateRequest`, `AccountTypeCreateRequest` / `AccountTypeUpdateRequest`; `code` in the role, user type and account type responses.
+
+### Changed
+
+- The roles a user can have come from the database (`Roles.UserTypeId`) instead of `AppConstants.UserTypeRoleIds`: roles added later can be given to users of their user type.
+- The staff service sets the staff user type, the customer service the customer user type and role; `StaffCreateRequest` and `CustomerRequest` no longer carry them.
+- Lookup seeding recognises its rows by identifier and code instead of name; seeded rows can be renamed.
+- Account types are created with a code (`AccountTypeService.add_account_type`); renaming keeps it.
+- `Staff.User` / `User.Staff` renamed to `Staff.user` / `User.staff`: every relationship is snake_case.
+
+### Removed
+
+- `AppConstants.UserTypeRoleIds`, `check_role_for_user_type`, `RoleRequest`, `UserTypeRequest`, `AccountTypeRequest`.
+
+### Testing
+
+- Added tests for the new columns, requests, seeding and revision `3c9e1a7d5b42`; migration tests compare each revision with the entities as they were at that revision.
+- Verified all 3,547 unit tests locally.
+
 ## 2026-11-28
 
 Details: [004 — Unit of Work Transactions](004-unit-of-work-transactions.md), [005 — User Types, Roles and Claims](005-user-types-roles-and-claims.md).

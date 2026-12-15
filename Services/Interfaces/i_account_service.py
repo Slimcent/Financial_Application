@@ -7,8 +7,8 @@ import uuid
 from abc import ABC, abstractmethod
 
 from Data.Interfaces.i_unit_of_work import IUnitOfWork
-from Models.Dtos.Response.AccountResponse import AccountResponse
-from Models.Dtos.Response.AccountsResponse import AccountsResponse
+from Models.Dtos.Response.account_response import AccountResponse
+from Models.Dtos.Response.accounts_response import AccountsResponse
 
 
 class IAccountService(ABC):

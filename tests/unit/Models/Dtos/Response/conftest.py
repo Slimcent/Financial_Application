@@ -37,17 +37,22 @@ def accounts_response_payload():
 
 @pytest.fixture
 def account_type_response_payload():
-    return {"account_type_id": 1, "name": "Savings"}
+    return {"account_type_id": 1, "code": "SAVINGS", "name": "Savings"}
+
+
+@pytest.fixture
+def claim_response_payload():
+    return {"claim_type": "endpoint", "claim_value": "GET /api/accounts", "from_role": True, "from_user": False}
 
 
 @pytest.fixture
 def role_response_payload():
-    return {"role_id": 1, "name": "Customer"}
+    return {"role_id": 1, "code": "CUSTOMER", "name": "Customer", "user_type_id": 1, "active": True}
 
 
 @pytest.fixture
 def user_type_response_payload():
-    return {"user_type_id": 1, "name": "Customer", "active": True}
+    return {"user_type_id": 1, "code": "CUSTOMER", "name": "Customer", "active": True}
 
 
 @pytest.fixture
@@ -222,18 +227,18 @@ def entity_graph():
     """A customer (Ada, two accounts, one incoming transfer from Ben) and a staff member (Dee, an admin), with every
     relationship the response mappers read set on the objects. Ben has a user type but no role (no UserRoles row).
     Also a claim given to Ada and a claim of the admin role."""
-    customer_role = Role(Id=1, Name="Customer")
-    staff_role = Role(Id=2, Name="Staff")
-    admin_role = Role(Id=3, Name="Admin")
-    customer_type = UserType(Id=1, Name="Customer", Active=True)
-    staff_type = UserType(Id=2, Name="Staff", Active=True)
-    savings = AccountType(Id=1, Type="Savings")
-    current = AccountType(Id=2, Type="Current")
+    customer_role = Role(Id=1, Code="CUSTOMER", Name="Customer", UserTypeId=1, Active=True)
+    staff_role = Role(Id=2, Code="STAFF", Name="Staff", UserTypeId=2, Active=True)
+    admin_role = Role(Id=3, Code="ADMIN", Name="Admin", UserTypeId=2, Active=True)
+    customer_type = UserType(Id=1, Code="CUSTOMER", Name="Customer", Active=True)
+    staff_type = UserType(Id=2, Code="STAFF", Name="Staff", Active=True)
+    savings = AccountType(Id=1, Code="SAVINGS", Type="Savings")
+    current = AccountType(Id=2, Code="CURRENT", Type="Current")
 
     ada = User(Id=USER_ID, LastName="Lovelace", FirstName="Ada", Email="example1@example.com", UserTypeId=1,
                Password="hash", Active=True, CreatedAt=CREATED_AT)
     ada.user_type = customer_type
-    ada_role = UserRole(Id=USER_ROLE_ID, UserId=USER_ID, RoleId=1, Active=True)
+    ada_role = UserRole(Id=USER_ROLE_ID, UserId=USER_ID, RoleId=1, UserTypeId=1, Active=True)
     ada_role.user, ada_role.role = ada, customer_role
     customer = Customer(Id=CUSTOMER_ID, UserId=USER_ID, UserTypeId=1, Address="1 Main Street")
     customer.user = ada
@@ -260,17 +265,17 @@ def entity_graph():
     transaction.account = savings_account
     transaction.user = ada
     transaction.sender = ben
-    transaction.transaction_type = TransactionType(Id=2, Name="Transfer")
-    transaction.transaction_mode = TransactionMode(Id=1, Name="Credit")
-    transaction.transaction_status = TransactionStatus(Id=2, Name="Completed")
+    transaction.transaction_type = TransactionType(Id=2, Code="TRANSFER", Name="Transfer")
+    transaction.transaction_mode = TransactionMode(Id=1, Code="CREDIT", Name="Credit")
+    transaction.transaction_status = TransactionStatus(Id=2, Code="COMPLETED", Name="Completed")
 
     dee = User(Id=uuid.UUID(int=4), LastName="Mensah", FirstName="Dee", Email="example4@example.com", UserTypeId=2,
                Password="hash", Active=False, CreatedAt=CREATED_AT)
     dee.user_type = staff_type
-    dee_role = UserRole(Id=uuid.UUID(int=5), UserId=dee.Id, RoleId=3, Active=True)
+    dee_role = UserRole(Id=uuid.UUID(int=5), UserId=dee.Id, RoleId=3, UserTypeId=2, Active=True)
     dee_role.user, dee_role.role = dee, admin_role
     staff = Staff(Id=STAFF_ID, UserId=dee.Id, UserTypeId=2, Position="Teller")
-    staff.User = dee
+    staff.user = dee
     admin_claim = RoleClaim(Id=uuid.UUID(int=6), RoleId=3, ClaimType="endpoint", ClaimValue="DELETE /api/users",
                             Active=True)
     admin_claim.role = admin_role

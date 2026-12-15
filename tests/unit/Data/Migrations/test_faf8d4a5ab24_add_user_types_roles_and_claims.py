@@ -16,12 +16,13 @@ from alembic.runtime.migration import MigrationContext
 from sqlalchemy import create_engine, inspect, text
 
 from Data.Seed.lookup_seed import LOOKUP_SEEDS
-from Models.Constants.AppConstants import AppConstants
+from Models.Constants.app_constants import AppConstants
 from Models.Entities import UserType
 from tests.unit.Data.Migrations.migration_sql import DATA_STATEMENT, apply_to_schema, column_clause
 
 REVISION = "faf8d4a5ab24"
 PREVIOUS_REVISION = "87878a138824"
+NEXT_REVISION = "3c9e1a7d5b42"
 INITIAL_REVISION = "79366144bc84"
 NEW_TABLES = ["UserTypes", "UserRoles", "UserClaims", "RoleClaims"]
 CHANGED_TABLES = ["Users", "Staff", "Customers"]
@@ -50,6 +51,13 @@ def schema_after(schema_before, upgrade_sql):
 
 
 @pytest.fixture(scope="module")
+def entity_schema_then(entity_schema_at):
+    """The schema of the entities at this revision (a later revision adds the lookup codes and the roles' user types
+    and Active flag)."""
+    return entity_schema_at(REVISION)
+
+
+@pytest.fixture(scope="module")
 def revision_module(script):
     return script.get_revision(REVISION).module
 
@@ -73,8 +81,9 @@ def test_revision_follows_the_account_active_revision(script):
     assert script.get_revision(REVISION).down_revision == PREVIOUS_REVISION
 
 
-def test_revision_is_the_head(script):
-    assert script.get_heads() == [REVISION]
+def test_revision_is_followed_by_one_revision(script):
+    assert [revision.revision for revision in script.walk_revisions() if revision.down_revision == REVISION] == \
+           [NEXT_REVISION]
 
 
 def test_revision_identifiers_are_those_of_app_constants(revision_module):
@@ -82,7 +91,8 @@ def test_revision_identifiers_are_those_of_app_constants(revision_module):
            (AppConstants.CustomerUserTypeId, AppConstants.StaffUserTypeId)
     assert (revision_module.CUSTOMER_ROLE_ID, revision_module.STAFF_ROLE_ID) == \
            (AppConstants.CustomerRoleId, AppConstants.StaffRoleId)
-    assert revision_module.STAFF_ROLE_IDS == AppConstants.UserTypeRoleIds[AppConstants.StaffUserTypeId]
+    assert revision_module.STAFF_ROLE_IDS == (AppConstants.StaffRoleId, AppConstants.AdminRoleId,
+                                              AppConstants.SuperAdminRoleId)
 
 
 # ---------------------------------------------------------------------------
@@ -90,17 +100,18 @@ def test_revision_identifiers_are_those_of_app_constants(revision_module):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("table_name", NEW_TABLES)
-def test_upgrade_creates_the_new_table_as_the_entity_defines_it(schema_before, schema_after, entity_schema,
+def test_upgrade_creates_the_new_table_as_the_entity_defines_it(schema_before, schema_after, entity_schema_then,
                                                                table_name):
     assert table_name not in schema_before
-    assert schema_after[table_name] == entity_schema[table_name]
+    assert schema_after[table_name] == entity_schema_then[table_name]
     assert len(schema_after[table_name]["triggers"]) == 1  # the UpdatedAt trigger of every table
 
 
 @pytest.mark.parametrize("table_name", CHANGED_TABLES)
-def test_upgrade_changes_the_table_as_the_entity_defines_it(schema_before, schema_after, entity_schema, table_name):
-    assert schema_before[table_name] != entity_schema[table_name]
-    assert schema_after[table_name] == entity_schema[table_name]
+def test_upgrade_changes_the_table_as_the_entity_defines_it(schema_before, schema_after, entity_schema_then,
+                                                           table_name):
+    assert schema_before[table_name] != entity_schema_then[table_name]
+    assert schema_after[table_name] == entity_schema_then[table_name]
 
 
 def test_upgrade_changes_no_other_table(schema_before, schema_after):
@@ -181,7 +192,7 @@ def test_offline_sql_is_only_the_migration(upgrade_sql):
 
 def test_user_types_are_inserted_with_the_identifiers_and_names_of_the_seed(upgrade_sql):
     seeded = next(seed.rows for seed in LOOKUP_SEEDS if seed.model is UserType)
-    values = ", ".join(f"({user_type_id}, '{name}')" for user_type_id, name in sorted(seeded.items()))
+    values = ", ".join(f"({user_type_id}, '{row.name}')" for user_type_id, row in sorted(seeded.items()))
 
     assert f"INSERT INTO `UserTypes` (`Id`, `Name`) VALUES {values}" in upgrade_sql
 

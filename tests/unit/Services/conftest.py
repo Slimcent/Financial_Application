@@ -6,24 +6,27 @@ are observed with a spy on save_changes_async and with the SQL the engine execut
 injection tests use mocks of the unit of work, its repositories and the collaborating services instead.
 """
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from sqlalchemy import event, select
+import pytest_asyncio
+from sqlalchemy import event, select, update
 
 from Data.Interfaces.i_repository import IRepository
 from Data.Interfaces.i_unit_of_work import IUnitOfWork
-from Models.Constants.AppConstants import AppConstants
-from Models.Entities import Account, Customer, Transaction
-from Services.Implementations.AccountService import AccountService
-from Services.Implementations.AccountTypeService import AccountTypeService
-from Services.Implementations.CustomerService import CustomerService
-from Services.Implementations.StaffService import StaffService
-from Services.Implementations.UserService import UserService
+from Models.Constants.app_constants import AppConstants
+from Models.Entities import Account, Customer, Role, Transaction, UserType
+from Services.Implementations.account_service import AccountService
+from Services.Implementations.account_type_service import AccountTypeService
+from Services.Implementations.customer_service import CustomerService
+from Services.Implementations.role_and_claim_service import RoleAndClaimService
+from Services.Implementations.staff_service import StaffService
+from Services.Implementations.user_service import UserService
 from Services.Implementations.transaction_service import TransactionService
 # The database fixtures of the repository tests (imported, not copied, so both suites use the same test database).
-from tests.unit.Data.conftest import (bank, database_name, engine, persisted, seeded_template,  # noqa: F401
-                                      session_factory, unit_of_work)
+from tests.unit.Data.conftest import (bank, database_name, engine, new_role, persisted,  # noqa: F401
+                                      seeded_template, session_factory, unit_of_work)
 
 # Applied by every service test module: SQLAlchemy warnings point at ORM misuse and fail the test; SQLite's note that
 # it stores DECIMAL as a floating point number is expected. (The async tests carry pytest.mark.asyncio themselves,
@@ -36,7 +39,7 @@ SERVICE_TEST_MARKS = [pytest.mark.filterwarnings("error::sqlalchemy.exc.SAWarnin
 def fast_password_hashing(monkeypatch):
     """Users are created with real bcrypt hashes at the lowest cost (2^4 rounds instead of 2^12): the hashes are
     verified the same way, the tests just do not spend a quarter of a second per user. The production cost is covered
-    by tests/unit/Infrastructure/test_Security.py."""
+    by tests/unit/Infrastructure/test_security.py."""
     monkeypatch.setenv("BCRYPT_ROUNDS", "4")
 
 
@@ -60,8 +63,13 @@ def seeded_lookups_match_the_constants(bank):
 # ---------------------------------------------------------------------------
 
 @pytest.fixture
-def user_service():
-    return UserService()
+def role_and_claim_service():
+    return RoleAndClaimService()
+
+
+@pytest.fixture
+def user_service(role_and_claim_service):
+    return UserService(role_and_claim_service)
 
 
 @pytest.fixture
@@ -125,6 +133,46 @@ def failing_trigger(engine):
                 f"CREATE TRIGGER refuse_in_test {timing_and_table} BEGIN SELECT RAISE(ABORT, 'refused by test'); END")
 
     return _install
+
+
+@pytest_asyncio.fixture
+async def partner(session_factory):
+    """A user type without a staff or customer record of its own ("Partner"), with an active role of its own and an
+    inactive one (committed): users of this type are created by UserService.create_user()."""
+    async with session_factory() as session:
+        user_type = UserType(Code="PARTNER", Name="Partner")
+        session.add(user_type)
+        await session.flush()
+        role = Role(Code="PARTNER", Name="Partner", UserTypeId=user_type.Id)
+        inactive_role = Role(Code="FORMER_PARTNER", Name="Former Partner", UserTypeId=user_type.Id, Active=False)
+        session.add_all([role, inactive_role])
+        await session.commit()
+        return SimpleNamespace(user_type_id=user_type.Id, role_id=role.Id, inactive_role_id=inactive_role.Id)
+
+
+@pytest.fixture
+def set_user_type_active(session_factory):
+    """Activate or deactivate a user type (committed, outside the unit of work under test)."""
+
+    async def _set_user_type_active(user_type_id, active):
+        async with session_factory() as session:
+            await session.execute(update(UserType).where(UserType.Id == user_type_id).values(Active=active))
+            await session.commit()
+
+    return _set_user_type_active
+
+
+@pytest.fixture
+def set_role_active(session_factory):
+    """Activate or deactivate a role (committed, outside the unit of work under test) - also a seeded role, which the
+    role and claim service itself never deactivates."""
+
+    async def _set_role_active(role_id, active):
+        async with session_factory() as session:
+            await session.execute(update(Role).where(Role.Id == role_id).values(Active=active))
+            await session.commit()
+
+    return _set_role_active
 
 
 @pytest.fixture

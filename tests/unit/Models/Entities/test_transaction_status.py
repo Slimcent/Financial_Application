@@ -7,7 +7,8 @@ def test_table_name():
 
 
 def test_columns(column_definitions):
-    assert column_definitions(TransactionStatus) == {"Id": ("INTEGER", False), "Name": ("VARCHAR(50)", False)}
+    assert column_definitions(TransactionStatus) == {"Id": ("INTEGER", False), "Code": ("VARCHAR(50)", False),
+                                               "Name": ("VARCHAR(50)", False)}
 
 
 def test_has_no_relationships(relationship_definitions):
@@ -19,4 +20,4 @@ def test_constraints(foreign_keys_of, unique_constraints_of, indexes_of, check_c
     constraints = (foreign_keys_of(TransactionStatus), unique_constraints_of(TransactionStatus), indexes_of(TransactionStatus),
                    check_constraints_of(TransactionStatus))
 
-    assert constraints == ({}, {("Name",)}, set(), {})
+    assert constraints == ({}, {("Code",), ("Name",)}, set(), {})

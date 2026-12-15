@@ -1,5 +1,5 @@
 """Customers: mapping of Models/Entities/customer.py."""
-from Models.Constants.AppConstants import AppConstants
+from Models.Constants.app_constants import AppConstants
 from Models.Entities import Customer
 
 COLUMNS = {
